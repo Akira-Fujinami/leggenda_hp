@@ -143,6 +143,15 @@ class CrawlDiagnosticsService
         if ($reason === null) {
             return null;
         }
+        // 依頼DZ: 入力したページそのものを拒否されていたときは、終了理由(no_seed_urls_found など)の一文ではなく、拒否の一文を出す
+        // (「親ドメイン側のURLで試すと…」のような、解消しない助言を出さないため)。blocked_by_server は従来の一文のまま。
+        if ($reason !== 'blocked_by_server') {
+            $inputBlocked = app(\App\Services\Analysis\RobotsAccessClassifier::class)->inputPageBlockedStatus($websiteAnalysis);
+            $inputHint = config('crawl_diagnostics.input_page_blocked_hint');
+            if ($inputBlocked !== null && is_string($inputHint) && $inputHint !== '') {
+                return sprintf($inputHint, $inputBlocked);
+            }
+        }
         if ($reason === 'robots_txt_unavailable') {
             $robots = app(\App\Services\Analysis\RobotsAccessClassifier::class)->classify($websiteAnalysis);
             // 状態コードが分からない(取得の結果が無い)ときは、従来の一文のまま。
