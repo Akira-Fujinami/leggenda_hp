@@ -195,4 +195,71 @@ describe("LeadResults", () => {
 
     expect(screen.getByText("送信に失敗しました。しばらくしてから再度お試しください。")).toBeInTheDocument();
   });
+  describe("依頼DY: 競合サイトが読めなかったときの「お問い合わせ(3〜5社の比較をお送りします)」", () => {
+    const inquiry = {
+      message: "競合の比較をご希望でしたら、お問い合わせください。",
+      button_label: "お問い合わせ（3〜5社の比較をお送りします）",
+      confirm_title: "お問い合わせを送りますか？",
+      confirm_body: "担当者へお送りします。",
+      confirm_button: "送る",
+      cancel_button: "やめる",
+      done_message: "お問い合わせを受け付けました。担当者よりご連絡します。",
+      already_done_message: "お問い合わせは受け付け済みです。担当者よりご連絡します。",
+      error_message: "お問い合わせを送れませんでした。",
+    };
+    const blocked = (canRetry = true) =>
+      baseResults({
+        competitor_notice: { code: "competitor_access_blocked", message: "競合サイトがアクセスを制限しています。", can_retry: canRetry, inquiry },
+      });
+
+    it("案内・お問い合わせ・別の競合での再診断の3つを出し、相談ボタンは重ねて出さない", () => {
+      render(<LeadResults results={blocked()} token="tok" analysisId={1} onRetry={vi.fn()} />);
+
+      expect(screen.getByText("競合サイトがアクセスを制限しています。")).toBeInTheDocument();
+      expect(screen.getByText(inquiry.message)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: inquiry.button_label })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "別の競合サイトで、もう一度診断する" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "相談をリクエストする" })).not.toBeInTheDocument();
+    });
+
+    it("回数が残っていなくても、お問い合わせのボタンは出す", () => {
+      render(<LeadResults results={blocked(false)} token="tok" analysisId={1} onRetry={vi.fn()} />);
+
+      expect(screen.getByRole("button", { name: inquiry.button_label })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "別の競合サイトで、もう一度診断する" })).not.toBeInTheDocument();
+    });
+
+    it("確かめてから、相談リクエストのAPIへ1回送る", async () => {
+      const user = userEvent.setup();
+      const mutate = vi.fn();
+      mockConsultationState({ mutate });
+
+      render(<LeadResults results={blocked()} token="tok" analysisId={7} onRetry={vi.fn()} />);
+      await user.click(screen.getByRole("button", { name: inquiry.button_label }));
+      expect(screen.getByText(inquiry.confirm_title)).toBeInTheDocument();
+      expect(mutate).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "送る" }));
+
+      expect(mutate).toHaveBeenCalledTimes(1);
+      expect(mockUseRequestConsultation).toHaveBeenCalledWith("tok", 7);
+    });
+
+    it("送れたら「担当者よりご連絡します」、送り済みならその旨を出す", () => {
+      mockConsultationState({ isSuccess: true, data: { data: { already_requested: false } } as never });
+      const { unmount } = render(<LeadResults results={blocked()} token="tok" analysisId={1} onRetry={vi.fn()} />);
+      expect(screen.getByText(inquiry.done_message)).toBeInTheDocument();
+      unmount();
+
+      mockConsultationState({ isSuccess: true, data: { data: { already_requested: true } } as never });
+      render(<LeadResults results={blocked()} token="tok" analysisId={1} onRetry={vi.fn()} />);
+      expect(screen.getByText(inquiry.already_done_message)).toBeInTheDocument();
+    });
+
+    it("送れなかったときは、送れなかったと出す", () => {
+      mockConsultationState({ isError: true });
+      render(<LeadResults results={blocked()} token="tok" analysisId={1} onRetry={vi.fn()} />);
+
+      expect(screen.getByText(inquiry.error_message)).toBeInTheDocument();
+    });
+  });
 });

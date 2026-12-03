@@ -20,6 +20,8 @@ export class ApiError extends Error {
   /** Backendが AssignRequestId ミドルウェアで付与する X-Request-Id。障害調査でBackendログと突き合わせるためのもの。 */
   readonly requestId: string | null;
   readonly endpoint: string;
+  /** エラー応答の本文そのもの(error_code ごとの追加の項目を読むため。例: 依頼DY の SELF_URL_UNREACHABLE の inquiry)。 */
+  readonly body: Record<string, unknown> | null;
 
   constructor(
     status: number,
@@ -28,6 +30,7 @@ export class ApiError extends Error {
     errorCode: string | null,
     requestId: string | null,
     endpoint: string,
+    body: Record<string, unknown> | null = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -36,6 +39,7 @@ export class ApiError extends Error {
     this.errorCode = errorCode;
     this.requestId = requestId;
     this.endpoint = endpoint;
+    this.body = body;
   }
 }
 
@@ -139,6 +143,7 @@ async function apiFetch<T>(path: string, options: ApiFetchOptions = {}, isRetry 
       body?.error_code ?? null,
       requestId,
       path,
+      body && typeof body === "object" ? (body as Record<string, unknown>) : null,
     );
   }
 

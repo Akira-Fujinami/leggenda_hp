@@ -136,7 +136,7 @@ class SafeHttpFetcherTest extends TestCase
 
     /**
      * #B-1: 同期処理から短い締切りで1回だけ試したい呼び出し元
-     * (LeadAnalysisController::isSelfUrlUnreachable())向けの
+     * (LeadAnalysisController::selfUrlUnreachableStatus())向けの
      * $totalTimeoutSeconds引数。config('analysis.http.total_timeout_seconds')が
      * 十分大きくても、引数で渡した値が優先されることを確認する。
      */

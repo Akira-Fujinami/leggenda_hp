@@ -170,6 +170,23 @@ class LeadSessionService
     }
 
     /**
+     * 依頼DY: 自社サイトが読めなかった(SELF_URL_UNREACHABLE)ときの入力と状態コードを、このリードのセッションに残す
+     * (最後の1回分だけ)。診断は作らないので、あとで「お問い合わせ」が押されたときに社内へのメールへ載せる材料はここだけ。
+     * 回数(analyses_used・attempts_used)には触れない。
+     */
+    public function recordSelfUrlUnreachable(LeadSession $session, string $selfUrl, ?string $competitorUrl, ?int $httpStatus): void
+    {
+        LeadSession::query()->whereKey($session->id)->update([
+            'self_url_unreachable_context' => json_encode([
+                'self_url' => $selfUrl,
+                'competitor_url' => $competitorUrl === '' ? null : $competitorUrl,
+                'http_status' => $httpStatus,
+                'recorded_at' => now()->toIso8601String(),
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        ]);
+    }
+
+    /**
      * リードのProject/Website/Analysisは既存のuser_id必須(FK制約)を満たす
      * ため、社内ユーザーとは別の固定sentinelユーザーが所有する。ログイン
      * 手段は付与しない(ランダムなハッシュ化パスワードのみ設定し、実際に

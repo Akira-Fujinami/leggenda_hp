@@ -2,16 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { LeadAnalysisForm } from "@/features/lead/lead-analysis-form";
-import { useStartLeadAnalysis } from "@/features/lead/hooks";
+import { useRequestLeadInquiry, useStartLeadAnalysis } from "@/features/lead/hooks";
 import { ApiError } from "@/lib/api-client";
 
 const mutateMock = vi.fn();
 
 vi.mock("@/features/lead/hooks", () => ({
   useStartLeadAnalysis: vi.fn(),
+  useRequestLeadInquiry: vi.fn(),
 }));
 
 const mockUseStartLeadAnalysis = vi.mocked(useStartLeadAnalysis);
+const mockUseRequestLeadInquiry = vi.mocked(useRequestLeadInquiry);
 
 describe("LeadAnalysisForm", () => {
   beforeEach(() => {
@@ -250,5 +252,87 @@ describe("LeadAnalysisForm", () => {
 
     expect(screen.getByLabelText("貴社の採用サイト URL")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "最初からやり直す" })).not.toBeInTheDocument();
+  });
+  describe("依頼DY: 自社サイトが読めなかったときの「お問い合わせ(3〜5社の比較をお送りします)」", () => {
+    const inquiry = {
+      message: "御社のサイトは、セキュリティの設定により、このシステムからは読み取れませんでした。",
+      button_label: "お問い合わせ（3〜5社の比較をお送りします）",
+      confirm_title: "お問い合わせを送りますか？",
+      confirm_body: "担当者へお送りします。",
+      confirm_button: "送る",
+      cancel_button: "やめる",
+      done_message: "お問い合わせを受け付けました。担当者よりご連絡します。",
+      already_done_message: "お問い合わせは受け付け済みです。担当者よりご連絡します。",
+      error_message: "お問い合わせを送れませんでした。",
+    };
+    const unreachable = (withInquiry = true) =>
+      new ApiError(
+        422,
+        "このURLは読み取れませんでした。別のURLをお試しください。",
+        {},
+        "SELF_URL_UNREACHABLE",
+        null,
+        "/api/lead/analyses",
+        withInquiry ? { inquiry } : {},
+      );
+    const inquiryState = (overrides: Partial<ReturnType<typeof useRequestLeadInquiry>> = {}) =>
+      mockUseRequestLeadInquiry.mockReturnValue({
+        mutate: vi.fn(),
+        isPending: false,
+        isSuccess: false,
+        isError: false,
+        data: undefined,
+        ...overrides,
+      } as ReturnType<typeof useRequestLeadInquiry>);
+    const withError = (error: ApiError) =>
+      mockUseStartLeadAnalysis.mockReturnValue({ mutate: mutateMock, isPending: false, error } as unknown as ReturnType<typeof useStartLeadAnalysis>);
+
+    it("今のメッセージの下に、案内とお問い合わせのボタンを出す(フォームはそのまま)", () => {
+      inquiryState();
+      withError(unreachable());
+      render(<LeadAnalysisForm token="abc" onStarted={vi.fn()} />);
+
+      expect(screen.getByText("このURLは読み取れませんでした。別のURLをお試しください。")).toBeInTheDocument();
+      expect(screen.getByText(inquiry.message)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: inquiry.button_label })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "診断をはじめる" })).toBeInTheDocument();
+    });
+
+    it("確かめてから、お問い合わせのAPIへ1回送る(診断は始めない)", async () => {
+      const user = userEvent.setup();
+      const mutate = vi.fn();
+      mutateMock.mockClear();
+      inquiryState({ mutate });
+      withError(unreachable());
+      render(<LeadAnalysisForm token="abc" onStarted={vi.fn()} />);
+
+      await user.click(screen.getByRole("button", { name: inquiry.button_label }));
+      expect(screen.getByText(inquiry.confirm_title)).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "送る" }));
+
+      expect(mutate).toHaveBeenCalledTimes(1);
+      expect(mockUseRequestLeadInquiry).toHaveBeenCalledWith("abc");
+      expect(mutateMock).not.toHaveBeenCalled();
+    });
+
+    it("送れたら「担当者よりご連絡します」を出す", () => {
+      inquiryState({ isSuccess: true, data: { data: { already_requested: false } } as never });
+      withError(unreachable());
+      render(<LeadAnalysisForm token="abc" onStarted={vi.fn()} />);
+
+      expect(screen.getByText(inquiry.done_message)).toBeInTheDocument();
+    });
+
+    it("ほかのエラーや、文言が届かない応答では、お問い合わせを出さない", () => {
+      inquiryState();
+      withError(unreachable(false));
+      const { unmount } = render(<LeadAnalysisForm token="abc" onStarted={vi.fn()} />);
+      expect(screen.queryByRole("button", { name: inquiry.button_label })).not.toBeInTheDocument();
+      unmount();
+
+      withError(new ApiError(503, "現在混み合っています。", {}, "LEAD_ANALYZER_BUSY", null, "/api/lead/analyses", { inquiry }));
+      render(<LeadAnalysisForm token="abc" onStarted={vi.fn()} />);
+      expect(screen.queryByRole("button", { name: inquiry.button_label })).not.toBeInTheDocument();
+    });
   });
 });

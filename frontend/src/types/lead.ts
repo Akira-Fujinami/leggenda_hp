@@ -176,8 +176,26 @@ export interface ComparisonNotice {
   message: string;
 }
 
+/**
+ * 依頼DY: サイトが読めなかったときの「お問い合わせ(3〜5社の比較をお送りします)」の文言。
+ * すべてバックエンドの config('lead.comparison_inquiry.lead') から届く(画面に直書きしない)。
+ */
+export interface LeadInquiryTexts {
+  message: string;
+  button_label: string;
+  confirm_title: string;
+  confirm_body: string;
+  confirm_button: string;
+  cancel_button: string;
+  done_message: string;
+  already_done_message: string;
+  error_message: string;
+}
+
 export interface CompetitorNotice {
   code: "competitor_access_blocked";
   message: string;
   can_retry: boolean;
+  /** 依頼DY: 「お問い合わせ」の文言(送り先は既存の相談リクエストのAPI)。 */
+  inquiry?: LeadInquiryTexts | null;
 }

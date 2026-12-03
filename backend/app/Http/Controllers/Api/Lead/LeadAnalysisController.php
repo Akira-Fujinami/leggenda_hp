@@ -131,17 +131,23 @@ class LeadAnalysisController extends Controller
             'recruitment_track' => ['nullable', 'string', 'in:new_graduate,career'],
         ]);
 
-        if ($this->isSelfUrlUnreachable($data['self_url'])) {
+        $selfUnreachableStatus = $this->selfUrlUnreachableStatus($data['self_url']);
+        if ($selfUnreachableStatus !== null) {
             // 401/403/429で自社サイトを読み取れなかった場合は、Project/Website/
             // Analysisのいずれも作らず、トークンも一切消費しない(#B-1)。
             // URL自体は個人情報ではないがログには含めない(既存の他の拒否ログと
             // 同じ方針)。
-            Log::info('Lead analysis start rejected: self url unreachable', ['lead_session_id' => $leadSession->id]);
+            Log::info('Lead analysis start rejected: self url unreachable', ['lead_session_id' => $leadSession->id, 'http_status' => $selfUnreachableStatus]);
+
+            // 依頼DY: 「お問い合わせ(3〜5社の比較をお送りします)」が押されたときに社内へのメールへ載せるため、入力と状態コードを残す。
+            $this->leadSessions->recordSelfUrlUnreachable($leadSession, $data['self_url'], $data['competitor_url'] ?? null, $selfUnreachableStatus);
 
             return response()->json([
-                'message' => 'このURLは読み取れませんでした。別のURLをお試しください。なお、この診断はご利用回数に含まれておりません。',
+                'message' => (string) config('lead.self_url_unreachable_message'),
                 'errors' => [],
                 'error_code' => 'SELF_URL_UNREACHABLE',
+                // 依頼DY: 画面に出す「お問い合わせ」の文言(config)。送り先は POST /api/lead/inquiries。
+                'inquiry' => $this->inquiryTexts('self'),
             ], 422);
         }
 
@@ -318,6 +324,8 @@ class LeadAnalysisController extends Controller
             'code' => 'competitor_access_blocked',
             'message' => (string) config('lead.competitor_blocked_notice'),
             'can_retry' => $canRetry,
+            // 依頼DY: 「お問い合わせ(3〜5社の比較をお送りします)」の文言。送り先は既存の POST .../consultation。
+            'inquiry' => $this->inquiryTexts('competitor'),
         ];
     }
 
@@ -411,13 +419,20 @@ class LeadAnalysisController extends Controller
         $isFirstRequest = $this->leadSessions->recordConsultationRequested($leadSession);
 
         if ($isFirstRequest) {
-            $rawToken = (string) $request->attributes->get('leadToken');
-            $this->notifications->notifyConsultationRequested(
-                $leadSession,
-                $analysis->id,
-                $rawToken,
-                $this->scoreSummaryFor($analysis),
-            );
+            if (app(\App\Services\Lead\CompetitorAccessService::class)->competitorBlocked($analysis)) {
+                // 依頼DY: 競合サイトが読めなかった診断からの押下は「3〜5社比較のお問い合わせ」として、
+                // 読めなかったサイト・理由・入力URLを載せたメールを送る(相談リクエストのメールとは送らない=1通だけ)。
+                $this->notifications->notifyComparisonInquiry($leadSession, $this->competitorInquiryContext($analysis));
+                Log::info('Lead comparison inquiry sent', ['lead_session_id' => $leadSession->id, 'analysis_id' => $analysis->id, 'unreachable_side' => 'competitor']);
+            } else {
+                $rawToken = (string) $request->attributes->get('leadToken');
+                $this->notifications->notifyConsultationRequested(
+                    $leadSession,
+                    $analysis->id,
+                    $rawToken,
+                    $this->scoreSummaryFor($analysis),
+                );
+            }
 
             $this->notifyBrandWheelCompletionIfReady($analysis);
         }
@@ -690,6 +705,9 @@ class LeadAnalysisController extends Controller
      * チェックすると外向きIPの違いにより「チェックは通ったのに本番の取得は
      * 403」という食い違いが起こり得る(依頼者との合意事項)。
      *
+     * 依頼DY: 読み取れなかったときはその状態コード(401/403/429)を、それ以外は null を返す
+     * (社内へのお問い合わせメールに理由として載せるため)。
+     *
      * 401/403/429のみを「読み取れなかった」として扱う。タイムアウト・
      * 接続エラー・5xx等(SafeHttpFetcherが例外を投げるケースを含む)は
      * 相手側の一時的な事情の可能性があるため、保守的に「通す」側へ倒す
@@ -702,7 +720,7 @@ class LeadAnalysisController extends Controller
      * (既定6秒)で打ち切る。超過時の扱い(保守的に通す)は変わらないため、
      * 短くしても誤って診断をブロックすることはなく、待ち時間だけ減る。
      */
-    private function isSelfUrlUnreachable(string $selfUrl): bool
+    private function selfUrlUnreachableStatus(string $selfUrl): ?int
     {
         try {
             $result = $this->safeHttpFetcher->fetch(
@@ -711,10 +729,94 @@ class LeadAnalysisController extends Controller
                 totalTimeoutSeconds: (int) config('lead.self_url_reachability_check_timeout_seconds'),
             );
         } catch (AnalysisException) {
-            return false;
+            return null;
         }
 
-        return in_array($result->httpStatus, [401, 403, 429], true);
+        return in_array($result->httpStatus, [401, 403, 429], true) ? (int) $result->httpStatus : null;
+    }
+
+    /**
+     * 依頼DY: 「お問い合わせ(3〜5社の比較をお送りします)」の、お客様の画面に出す文言(config)。
+     * $side は読めなかったサイト('self' または 'competitor')で、案内文だけが変わる。
+     *
+     * @param  'self'|'competitor'  $side
+     * @return array<string, string>
+     */
+    private function inquiryTexts(string $side): array
+    {
+        $t = (array) config('lead.comparison_inquiry.lead');
+
+        return [
+            'message' => (string) ($side === 'self' ? $t['self_unreachable_message'] : $t['competitor_unreachable_message']),
+            'button_label' => (string) $t['button_label'],
+            'confirm_title' => (string) $t['confirm_title'],
+            'confirm_body' => (string) $t['confirm_body'],
+            'confirm_button' => (string) $t['confirm_button'],
+            'cancel_button' => (string) $t['cancel_button'],
+            'done_message' => (string) $t['done_message'],
+            'already_done_message' => (string) $t['already_done_message'],
+            'error_message' => (string) $t['error_message'],
+        ];
+    }
+
+    /**
+     * 依頼DY: B(自社サイトが読めなかった)ときの「お問い合わせ(3〜5社の比較をお送りします)」。
+     * 診断(Analysis)が無いので、セッション単位で受ける。社内へのメールの材料は、store() が残した
+     * self_url_unreachable_context だけを使う(画面から送られたURLや状態コードは信用しない)。
+     * 1回だけ送るのは相談リクエストと同じ印(consultation_requested_at)。回数(analyses_used・attempts_used)には触れない。
+     */
+    public function requestInquiry(Request $request): JsonResponse
+    {
+        /** @var LeadSession $leadSession */
+        $leadSession = $request->attributes->get('leadSession');
+        $context = $leadSession->self_url_unreachable_context;
+
+        if (! is_array($context) || ! is_string($context['self_url'] ?? null) || $context['self_url'] === '') {
+            Log::info('Lead comparison inquiry rejected: no unreachable context', ['lead_session_id' => $leadSession->id]);
+
+            return response()->json([
+                'message' => (string) config('lead.comparison_inquiry.lead.error_message'),
+                'errors' => [],
+                'error_code' => 'LEAD_INQUIRY_UNAVAILABLE',
+            ], 422);
+        }
+
+        $isFirstRequest = $this->leadSessions->recordConsultationRequested($leadSession);
+
+        if ($isFirstRequest) {
+            $this->notifications->notifyComparisonInquiry($leadSession, [
+                'self_url' => $context['self_url'],
+                'competitor_url' => is_string($context['competitor_url'] ?? null) ? $context['competitor_url'] : null,
+                'unreachable_side' => 'self',
+                'http_status' => isset($context['http_status']) ? (int) $context['http_status'] : null,
+                'analysis_id' => null,
+                'admin_url' => null,
+            ]);
+            Log::info('Lead comparison inquiry sent', ['lead_session_id' => $leadSession->id, 'unreachable_side' => 'self']);
+        }
+
+        return $this->success(['already_requested' => ! $isFirstRequest]);
+    }
+
+    /**
+     * 依頼DY: C(競合サイトが読めなかった)ときの、社内へのお問い合わせメールの材料。
+     *
+     * @return array{self_url: string, competitor_url: ?string, unreachable_side: 'competitor', http_status: ?int, analysis_id: int, admin_url: string}
+     */
+    private function competitorInquiryContext(Analysis $analysis): array
+    {
+        $analysis->loadMissing('websiteAnalyses.website');
+        $self = $analysis->websiteAnalyses->first(fn ($wa) => (bool) $wa->website?->is_primary);
+        $rival = $analysis->websiteAnalyses->first(fn ($wa) => ! (bool) $wa->website?->is_primary);
+
+        return [
+            'self_url' => (string) $self?->website?->url,
+            'competitor_url' => $rival?->website?->url,
+            'unreachable_side' => 'competitor',
+            'http_status' => $rival !== null ? app(\App\Services\Analysis\RobotsAccessClassifier::class)->classify($rival)['http_status'] : null,
+            'analysis_id' => $analysis->id,
+            'admin_url' => $this->adminAnalysisUrl($analysis->id),
+        ];
     }
 
     /**

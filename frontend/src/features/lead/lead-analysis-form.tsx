@@ -9,8 +9,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api-client";
-import { useStartLeadAnalysis } from "@/features/lead/hooks";
+import { ComparisonInquiry } from "@/features/lead/comparison-inquiry";
+import { useRequestLeadInquiry, useStartLeadAnalysis } from "@/features/lead/hooks";
 import { isLeadTokenError, LeadTokenError } from "@/features/lead/lead-token-error";
+import type { LeadInquiryTexts } from "@/types/lead";
 
 const analysisSchema = z.object({
   self_url: z.string().min(1, "自社サイトのURLを入力してください。").max(2048),
@@ -65,6 +67,7 @@ export function LeadAnalysisForm({ token, onStarted }: { token: string; onStarte
   }
 
   const generalError = start.error instanceof ApiError ? start.error.message : null;
+  const selfUnreachableInquiry = selfUnreachableInquiryTexts(start.error);
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
@@ -73,6 +76,8 @@ export function LeadAnalysisForm({ token, onStarted }: { token: string; onStarte
           <AlertDescription>{generalError}</AlertDescription>
         </Alert>
       )}
+
+      {selfUnreachableInquiry && <SelfUnreachableInquiry token={token} texts={selfUnreachableInquiry} />}
 
       <div className="space-y-2">
         <Label htmlFor="self_url">貴社の採用サイト URL</Label>
@@ -97,6 +102,37 @@ export function LeadAnalysisForm({ token, onStarted }: { token: string; onStarte
         {start.isPending ? "診断を開始しています…" : "診断をはじめる"}
       </Button>
     </form>
+  );
+}
+
+/**
+ * 依頼DY: 自社サイトが読めなかった(SELF_URL_UNREACHABLE)ときは、応答に「お問い合わせ」の文言(inquiry)が入っている。
+ * 入っていなければ(古い応答など)ボタンは出さない。
+ */
+function selfUnreachableInquiryTexts(error: unknown): LeadInquiryTexts | null {
+  if (!(error instanceof ApiError) || error.errorCode !== "SELF_URL_UNREACHABLE") return null;
+  const inquiry = error.body?.inquiry;
+  if (!inquiry || typeof inquiry !== "object" || typeof (inquiry as LeadInquiryTexts).button_label !== "string") return null;
+  return inquiry as LeadInquiryTexts;
+}
+
+/**
+ * 依頼DY: B(自社サイトが読めない)ときの「お問い合わせ(3〜5社の比較をお送りします)」。診断は始まっていないので、
+ * 診断番号の無い POST /api/lead/inquiries へ送る(回数は使わない)。
+ */
+function SelfUnreachableInquiry({ token, texts }: { token: string; texts: LeadInquiryTexts }) {
+  const mutation = useRequestLeadInquiry(token);
+
+  return (
+    <div className="rounded-md border p-4 text-center">
+      <ComparisonInquiry
+        texts={texts}
+        onSubmit={(onDone) => mutation.mutate(undefined, { onSuccess: onDone })}
+        isPending={mutation.isPending}
+        isError={mutation.isError}
+        result={mutation.isSuccess ? mutation.data.data : null}
+      />
+    </div>
   );
 }
 

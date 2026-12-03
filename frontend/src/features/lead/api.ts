@@ -34,6 +34,11 @@ export const leadApi = {
       {},
     ),
 
+  // 依頼DY: 自社サイトが読めず診断が無いときの「お問い合わせ(3〜5社の比較をお送りします)」。
+  // 送る中身(入力URL・状態コード)はサーバーが診断の開始時に残したものを使うので、本文は空。
+  requestInquiry: (token: string) =>
+    api.post<ApiEnvelope<LeadConsultationResult>>(`/api/lead/inquiries?token=${encodeURIComponent(token)}`, {}),
+
   // ダウンロードはファイル取得(GET)のため、CSRF不要でJSクライアントを
   // 介さずブラウザから直接開ける(<a href>やwindow.open)。既存のBFFプロキシ
   // (/backend/[...path])を経由する点はJSON APIと同じにする。

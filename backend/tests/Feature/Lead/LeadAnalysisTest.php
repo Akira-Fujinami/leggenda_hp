@@ -226,7 +226,7 @@ class LeadAnalysisTest extends TestCase
      */
     public function test_self_url_unreachable_does_not_count_toward_max_attempts(): void
     {
-        // isSelfUrlUnreachable()は例外(DNS解決失敗等)発生時は「保守的判定」
+        // selfUrlUnreachableStatus()は例外(DNS解決失敗等)発生時は「保守的判定」
         // として通す側へ倒すため、この検証には実在するホスト名(SafeUrlValidator
         // の名前解決を通過する)に対して403を返すfakeが必要(存在しない
         // ホスト名だとDNS解決失敗でunreachable判定自体をすり抜けてしまう)。

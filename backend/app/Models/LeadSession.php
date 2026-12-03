@@ -26,6 +26,8 @@ class LeadSession extends Model
             'analyses_used' => 'integer',
             'attempts_used' => 'integer',
             'consultation_requested_at' => 'datetime',
+            // 依頼DY: 自社サイトが読めなかったときの入力と状態コード(LeadSessionService::recordSelfUrlUnreachable())
+            'self_url_unreachable_context' => 'array',
         ];
     }
 

@@ -33,6 +33,9 @@ Route::prefix('lead')->group(function () {
             ->middleware('throttle:lead-analysis-poll');
         Route::post('/analyses/{analysis}/consultation', [LeadAnalysisController::class, 'requestConsultation'])
             ->middleware('throttle:lead-consultation');
+        // 依頼DY: 自社サイトが読めず診断が無いときの「お問い合わせ(3〜5社の比較をお送りします)」。
+        Route::post('/inquiries', [LeadAnalysisController::class, 'requestInquiry'])
+            ->middleware('throttle:lead-consultation');
     });
 });
 

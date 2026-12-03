@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { leadApi } from "@/features/lead/api";
+import { ComparisonInquiry } from "@/features/lead/comparison-inquiry";
 import { useRequestConsultation } from "@/features/lead/hooks";
 import type { CompetitorNotice, LeadReportStatus, LeadResults as LeadResultsType } from "@/types/lead";
 
@@ -168,11 +169,35 @@ function SkippedNotice({ onRetry }: { onRetry: () => void }) {
 /**
  * 依頼DR: 競合サイトがこのシステムからのアクセスを拒否していて比較できなかったときの案内。自社サイトの結果(PDF)はそのまま出し、
  * 回数が残っていれば「別の競合サイトで、もう一度診断する」ボタン(onRetry、STEP2のURL入力フォームへ戻す)を出す。文言はバックエンドのconfig。
+ *
+ * 依頼DY: あわせて「お問い合わせ(3〜5社の比較をお送りします)」ボタンを出す。送り先は既存の相談リクエストのAPI
+ * (競合が読めなかった診断からの押下だと、バックエンドが3〜5社比較のお問い合わせとして社内へメールする)。
  */
-function CompetitorNoticeBox({ notice, onRetry }: { notice: CompetitorNotice; onRetry: () => void }) {
+function CompetitorNoticeBox({
+  notice,
+  onRetry,
+  token,
+  analysisId,
+}: {
+  notice: CompetitorNotice;
+  onRetry: () => void;
+  token: string;
+  analysisId: number;
+}) {
+  const mutation = useRequestConsultation(token, analysisId);
+
   return (
     <div className="space-y-3 rounded-md border p-4 text-center" data-testid="competitor-notice">
       <p className="text-sm">{notice.message}</p>
+      {notice.inquiry && (
+        <ComparisonInquiry
+          texts={notice.inquiry}
+          onSubmit={(onDone) => mutation.mutate(undefined, { onSuccess: onDone })}
+          isPending={mutation.isPending}
+          isError={mutation.isError}
+          result={mutation.isSuccess ? mutation.data.data : null}
+        />
+      )}
       {notice.can_retry && (
         <Button variant="outline" onClick={onRetry}>
           別の競合サイトで、もう一度診断する
@@ -226,7 +251,9 @@ export function LeadResults({
         )}
       </div>
 
-      {results.competitor_notice && <CompetitorNoticeBox notice={results.competitor_notice} onRetry={onRetry} />}
+      {results.competitor_notice && (
+        <CompetitorNoticeBox notice={results.competitor_notice} onRetry={onRetry} token={token} analysisId={analysisId} />
+      )}
 
       {/* 依頼DS-1: 自社と競合で比べる材料の量がそろっていないときの注記。 */}
       {!results.competitor_notice && results.comparison_notice && (
@@ -235,7 +262,8 @@ export function LeadResults({
         </p>
       )}
 
-      <ConsultationCta token={token} analysisId={analysisId} />
+      {/* 依頼DY: 競合が読めなかったときは、案内の中の「お問い合わせ」が同じAPIへ送るので、相談ボタンは重ねて出さない。 */}
+      {!results.competitor_notice?.inquiry && <ConsultationCta token={token} analysisId={analysisId} />}
     </div>
   );
 }

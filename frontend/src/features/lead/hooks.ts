@@ -24,6 +24,12 @@ export function useRequestConsultation(token: string, analysisId: number) {
   });
 }
 
+export function useRequestLeadInquiry(token: string) {
+  return useMutation({
+    mutationFn: () => leadApi.requestInquiry(token),
+  });
+}
+
 export function useLeadProgress(token: string, analysisId: number | null) {
   return useQuery({
     queryKey: ["lead", "progress", token, analysisId],
