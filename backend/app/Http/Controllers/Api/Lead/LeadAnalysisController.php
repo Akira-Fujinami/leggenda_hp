@@ -750,12 +750,7 @@ class LeadAnalysisController extends Controller
     {
         $t = (array) config('lead.comparison_inquiry.lead');
 
-        // 依頼EA・EB: B は専用の画面に切り替えるので、「別のURLで診断する」の文言も渡す。
-        $selfScreen = $side === 'self' ? [
-            'retry_button_label' => (string) $t['self_unreachable_retry_button'],
-        ] : [];
-
-        return $selfScreen + [
+        return [
             'message' => (string) ($side === 'self' ? $t['self_unreachable_message'] : $t['competitor_unreachable_message']),
             'button_label' => (string) $t['button_label'],
             'confirm_title' => (string) $t['confirm_title'],

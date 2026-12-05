@@ -190,8 +190,6 @@ export interface LeadInquiryTexts {
   done_message: string;
   already_done_message: string;
   error_message: string;
-  /** 依頼EA: B の専用画面の「別のURLで診断する」ボタン。B のときだけ入る。 */
-  retry_button_label?: string;
 }
 
 /**

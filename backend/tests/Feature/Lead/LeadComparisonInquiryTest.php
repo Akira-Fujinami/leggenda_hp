@@ -79,8 +79,8 @@ class LeadComparisonInquiryTest extends TestCase
         $response->assertJsonPath('inquiry.message', config('lead.comparison_inquiry.lead.self_unreachable_message'));
         $response->assertJsonPath('inquiry.button_label', 'お問い合わせ（3〜5社の比較をお送りします）');
         $response->assertJsonPath('inquiry.done_message', config('lead.comparison_inquiry.lead.done_message'));
-        // 依頼EA・EB: 「別のURLで診断する」と、サイトごとの結果(御社 ✕、競合URLの入力があるので競合 －)
-        $response->assertJsonPath('inquiry.retry_button_label', '別のURLで診断する');
+        // 依頼EB: サイトごとの結果(御社 ✕、競合URLの入力があるので競合 －)。依頼EC: 「別のURLで診断する」は渡さない。
+        $this->assertArrayNotHasKey('retry_button_label', (array) $response->json('inquiry'));
         $this->assertStringContainsString('セキュリティ等の設定により', (string) $response->json('inquiry.message'));
         $this->assertStringContainsString('ご利用回数に含まれておりません', (string) $response->json('inquiry.message'));
         $this->assertSame([
@@ -225,7 +225,7 @@ class LeadComparisonInquiryTest extends TestCase
         $response->assertJsonPath('data.competitor_notice.can_retry', true);
         $response->assertJsonPath('data.competitor_notice.inquiry.message', config('lead.comparison_inquiry.lead.competitor_unreachable_message'));
         $response->assertJsonPath('data.competitor_notice.inquiry.button_label', 'お問い合わせ（3〜5社の比較をお送りします）');
-        // 依頼EA: 「別のURLで診断する」は B だけ(C は従来の「別の競合サイトで、もう一度診断する」)。
+        // 「別のURLで診断する」の文言は渡さない(C は従来どおり画面の「別の競合サイトで、もう一度診断する」)。
         $this->assertArrayNotHasKey('retry_button_label', (array) $response->json('data.competitor_notice.inquiry'));
         // 依頼EB: 短い案内と、サイトごとの結果(御社 ✓、競合 ✕)
         $response->assertJsonPath('data.competitor_notice.message', '御社サイトの診断結果はPDFでご覧いただけます。この診断はご利用回数に含めておりません。');

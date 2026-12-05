@@ -253,7 +253,7 @@ describe("LeadAnalysisForm", () => {
     expect(screen.getByLabelText("貴社の採用サイト URL")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "最初からやり直す" })).not.toBeInTheDocument();
   });
-  describe("依頼DY・EA・EB: 自社サイトが読めなかったときは、専用の画面に切り替える", () => {
+  describe("依頼DY・EA・EB・EC: 自社サイトが読めなかったときは、専用の画面に切り替える", () => {
     const inquiry = {
       message: "御社のサイトは、セキュリティ等の設定により、このシステムからは読み取れませんでした。なお、この診断はご利用回数に含まれておりません。",
       button_label: "お問い合わせ（3〜5社の比較をお送りします）",
@@ -264,7 +264,6 @@ describe("LeadAnalysisForm", () => {
       done_message: "お問い合わせを受け付けました。担当者よりご連絡します。",
       already_done_message: "お問い合わせは受け付け済みです。担当者よりご連絡します。",
       error_message: "お問い合わせを送れませんでした。",
-      retry_button_label: "別のURLで診断する",
     };
     const RED_MESSAGE = "このURLは読み取れませんでした。別のURLをお試しください。";
     const selfRow = { site: "self", label: "御社サイト", status: "blocked", text: "アクセスが制限されていて、読み取れませんでした" };
@@ -296,7 +295,7 @@ describe("LeadAnalysisForm", () => {
       } as unknown as ReturnType<typeof useStartLeadAnalysis>);
     const header = <h1>診断するサイトをお選びください。</h1>;
 
-    it("フォームと見出しを隠し、1つの枠に結果の行(御社 ✕・競合 －)・案内・お問い合わせ・別のURLで診断するを出す(赤い枠は出さない)", () => {
+    it("フォームと見出しを隠し、1つの枠に結果の行(御社 ✕・競合 －)・案内・お問い合わせを出す(赤い枠・別のURLで診断するは出さない)", () => {
       inquiryState();
       withError(unreachable());
       render(<LeadAnalysisForm token="abc" onStarted={vi.fn()} header={header} />);
@@ -314,9 +313,11 @@ describe("LeadAnalysisForm", () => {
 
       expect(within(box).getByText(inquiry.message)).toBeInTheDocument();
       expect(screen.getByRole("button", { name: inquiry.button_label })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: inquiry.retry_button_label })).toBeInTheDocument();
+      // 依頼EC: 「別のURLで診断する」は出さない(フォームへ戻る道は無い)
+      expect(screen.queryByRole("button", { name: "別のURLで診断する" })).not.toBeInTheDocument();
+      expect(screen.queryByText("別のURLで診断する")).not.toBeInTheDocument();
 
-      expect(screen.getByTestId("lead-analysis-form-area")).not.toBeVisible();
+      expect(screen.queryByTestId("lead-analysis-form-area")).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "診断をはじめる" })).not.toBeInTheDocument();
       expect(screen.queryByRole("heading", { name: "診断するサイトをお選びください。" })).not.toBeInTheDocument();
       expect(screen.queryByText(RED_MESSAGE)).not.toBeInTheDocument();
@@ -367,36 +368,6 @@ describe("LeadAnalysisForm", () => {
       inquiryState({ isError: true });
       render(<LeadAnalysisForm token="abc" onStarted={vi.fn()} />);
       expect(screen.getByText(inquiry.error_message)).toBeInTheDocument();
-    });
-
-    it("「別のURLで診断する」でフォームに戻り、入力していたURLが残っている(赤い枠も出さない)", async () => {
-      const user = userEvent.setup();
-      inquiryState();
-      withError(null);
-      const { rerender } = render(<LeadAnalysisForm token="abc" onStarted={vi.fn()} header={header} />);
-      await user.type(screen.getByLabelText("貴社の採用サイト URL"), "https://blocked.example.com");
-      await user.type(screen.getByLabelText("比較したい企業の採用サイト URL(任意・1件まで)"), "https://rival.example.com");
-      await user.click(screen.getByRole("button", { name: "新卒採用" }));
-
-      // 送った結果、SELF_URL_UNREACHABLE が届いた
-      withError(unreachable());
-      rerender(<LeadAnalysisForm token="abc" onStarted={vi.fn()} header={header} />);
-      expect(screen.getByTestId("self-unreachable-screen")).toBeInTheDocument();
-
-      await user.click(screen.getByRole("button", { name: inquiry.retry_button_label }));
-
-      expect(screen.queryByTestId("self-unreachable-screen")).not.toBeInTheDocument();
-      expect(screen.getByTestId("lead-analysis-form-area")).toBeVisible();
-      expect(screen.getByRole("heading", { name: "診断するサイトをお選びください。" })).toBeInTheDocument();
-      expect(screen.getByLabelText("貴社の採用サイト URL")).toHaveValue("https://blocked.example.com");
-      expect(screen.getByLabelText("比較したい企業の採用サイト URL(任意・1件まで)")).toHaveValue("https://rival.example.com");
-      expect(screen.getByRole("button", { name: "新卒採用" })).toHaveAttribute("aria-pressed", "true");
-      expect(screen.queryByText(RED_MESSAGE)).not.toBeInTheDocument();
-
-      // もう一度送って、また読めなければ、また専用の画面に切り替える
-      withError(unreachable());
-      rerender(<LeadAnalysisForm token="abc" onStarted={vi.fn()} header={header} />);
-      expect(screen.getByTestId("self-unreachable-screen")).toBeInTheDocument();
     });
 
     it("ほかのエラーは今までどおりフォームの上に出し、専用の画面には切り替えない", () => {

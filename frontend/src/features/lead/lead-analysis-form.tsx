@@ -48,8 +48,6 @@ export function LeadAnalysisForm({
 }) {
   const start = useStartLeadAnalysis(token);
   const [recruitmentTrack, setRecruitmentTrack] = useState<RecruitmentTrack>("unspecified");
-  // 依頼EA: 「別のURLで診断する」で閉じた SELF_URL_UNREACHABLE のエラー。次に送って届いた新しいエラーでは、また専用画面を出す。
-  const [dismissedError, setDismissedError] = useState<unknown>(null);
   const {
     register,
     handleSubmit,
@@ -81,55 +79,50 @@ export function LeadAnalysisForm({
   }
 
   const selfUnreachableInquiry = selfUnreachableInquiryTexts(start.error);
-  // 依頼EA: SELF_URL_UNREACHABLE は、フォームの上の赤い枠ではなく専用の画面で伝える(フォームに戻ったあとも赤い枠は出さない)。
-  const generalError = start.error instanceof ApiError && !selfUnreachableInquiry ? start.error.message : null;
-  const showSelfUnreachableScreen = selfUnreachableInquiry !== null && start.error !== dismissedError;
+  // 依頼EA・EC: 自社サイトが読めなかったときは、見出し(header)ごとフォームを外し、専用の画面だけを出す
+  // (EC で「別のURLで診断する」を外したので、フォームへ戻る道は無い。ブラウザの「戻る」は今までどおり前のページへ)。
+  if (selfUnreachableInquiry) {
+    return (
+      <SelfUnreachableScreen token={token} texts={selfUnreachableInquiry} siteRows={selfUnreachableSiteRows(start.error)} />
+    );
+  }
 
-  // フォームは隠すだけで外さない ―― 「別のURLで診断する」で戻ったとき、入力したURLと採用区分をそのまま残すため。
+  const generalError = start.error instanceof ApiError ? start.error.message : null;
+
   return (
-    <>
-      {showSelfUnreachableScreen && selfUnreachableInquiry && (
-        <SelfUnreachableScreen
-          token={token}
-          texts={selfUnreachableInquiry}
-          siteRows={selfUnreachableSiteRows(start.error)}
-          onBack={() => setDismissedError(start.error)}
-        />
-      )}
-      <div className="space-y-6" hidden={showSelfUnreachableScreen} data-testid="lead-analysis-form-area">
-        {header}
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-          {generalError && (
-            <Alert variant="destructive">
-              <AlertDescription>{generalError}</AlertDescription>
-            </Alert>
-          )}
+    <div className="space-y-6" data-testid="lead-analysis-form-area">
+      {header}
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+        {generalError && (
+          <Alert variant="destructive">
+            <AlertDescription>{generalError}</AlertDescription>
+          </Alert>
+        )}
 
-          <div className="space-y-2">
-            <Label htmlFor="self_url">貴社の採用サイト URL</Label>
-            <Input id="self_url" placeholder="https://recruit.example.co.jp/" {...register("self_url")} />
-            {errors.self_url && <p className="text-sm text-destructive">{errors.self_url.message}</p>}
-            <p className="text-xs text-muted-foreground">採用サイトのトップページをご入力ください。</p>
-          </div>
+        <div className="space-y-2">
+          <Label htmlFor="self_url">貴社の採用サイト URL</Label>
+          <Input id="self_url" placeholder="https://recruit.example.co.jp/" {...register("self_url")} />
+          {errors.self_url && <p className="text-sm text-destructive">{errors.self_url.message}</p>}
+          <p className="text-xs text-muted-foreground">採用サイトのトップページをご入力ください。</p>
+        </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="competitor_url">
-              比較したい企業の採用サイト URL<span className="lead-optional">(任意・1件まで)</span>
-            </Label>
-            <Input id="competitor_url" placeholder="https://recruit.example.com/" {...register("competitor_url")} />
-            <p className="text-xs text-muted-foreground">候補者が併願しそうな企業を選ぶと、差が見えやすくなります。</p>
-          </div>
+        <div className="space-y-2">
+          <Label htmlFor="competitor_url">
+            比較したい企業の採用サイト URL<span className="lead-optional">(任意・1件まで)</span>
+          </Label>
+          <Input id="competitor_url" placeholder="https://recruit.example.com/" {...register("competitor_url")} />
+          <p className="text-xs text-muted-foreground">候補者が併願しそうな企業を選ぶと、差が見えやすくなります。</p>
+        </div>
 
-          <RecruitmentTrackSelector value={recruitmentTrack} onChange={setRecruitmentTrack} />
+        <RecruitmentTrackSelector value={recruitmentTrack} onChange={setRecruitmentTrack} />
 
-          <LeadUrlGuidance />
+        <LeadUrlGuidance />
 
-          <Button type="submit" className="w-full" disabled={start.isPending}>
-            {start.isPending ? "診断を開始しています…" : "診断をはじめる"}
-          </Button>
-        </form>
-      </div>
-    </>
+        <Button type="submit" className="w-full" disabled={start.isPending}>
+          {start.isPending ? "診断を開始しています…" : "診断をはじめる"}
+        </Button>
+      </form>
+    </div>
   );
 }
 
@@ -154,8 +147,8 @@ function selfUnreachableSiteRows(error: unknown): SiteStatusRow[] {
 }
 
 /**
- * 依頼DY・EA・EB: B(自社サイトが読めない)ときの専用の画面。1つの枠に、上から、サイトごとの結果・案内と
- * 「お問い合わせ(3〜5社の比較をお送りします)」・「別のURLで診断する」(onBack、URL入力フォームへ戻す)。
+ * 依頼DY・EA・EB・EC: B(自社サイトが読めない)ときの専用の画面。1つの枠に、上から、サイトごとの結果・案内と
+ * 「お問い合わせ(3〜5社の比較をお送りします)」(EC で「別のURLで診断する」は外した)。
  * 文言はすべてバックエンドの config から届いたもの。
  * お問い合わせは診断が始まっていないので、診断番号の無い POST /api/lead/inquiries へ送る(回数は使わない)。
  * 同じページの中で表示を切り替えるだけ(ページの履歴は増やさない)なので、ブラウザの「戻る」は今までどおり前のページへ戻る。
@@ -164,12 +157,10 @@ function SelfUnreachableScreen({
   token,
   texts,
   siteRows,
-  onBack,
 }: {
   token: string;
   texts: LeadInquiryTexts;
   siteRows: SiteStatusRow[];
-  onBack: () => void;
 }) {
   const mutation = useRequestLeadInquiry(token);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -194,11 +185,6 @@ function SelfUnreachableScreen({
         isError={mutation.isError}
         result={mutation.isSuccess ? mutation.data.data : null}
       />
-      {texts.retry_button_label && (
-        <Button type="button" variant="outline" onClick={onBack}>
-          {texts.retry_button_label}
-        </Button>
-      )}
     </div>
   );
 }
