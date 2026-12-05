@@ -148,6 +148,8 @@ class LeadAnalysisController extends Controller
                 'error_code' => 'SELF_URL_UNREACHABLE',
                 // 依頼DY: 画面に出す「お問い合わせ」の文言(config)。送り先は POST /api/lead/inquiries。
                 'inquiry' => $this->inquiryTexts('self'),
+                // 依頼EB: 画面の一番上に出すサイトごとの結果(御社 ✕、競合URLの入力があれば競合 －)。
+                'site_rows' => $this->siteRows('blocked', empty($data['competitor_url']) ? null : 'not_diagnosed'),
             ], 422);
         }
 
@@ -326,6 +328,8 @@ class LeadAnalysisController extends Controller
             'can_retry' => $canRetry,
             // 依頼DY: 「お問い合わせ(3〜5社の比較をお送りします)」の文言。送り先は既存の POST .../consultation。
             'inquiry' => $this->inquiryTexts('competitor'),
+            // 依頼EB: 画面の一番上に出すサイトごとの結果(御社 ✓、競合 ✕)。
+            'site_rows' => $this->siteRows('ok', 'blocked'),
         ];
     }
 
@@ -746,7 +750,12 @@ class LeadAnalysisController extends Controller
     {
         $t = (array) config('lead.comparison_inquiry.lead');
 
-        return [
+        // 依頼EA・EB: B は専用の画面に切り替えるので、「別のURLで診断する」の文言も渡す。
+        $selfScreen = $side === 'self' ? [
+            'retry_button_label' => (string) $t['self_unreachable_retry_button'],
+        ] : [];
+
+        return $selfScreen + [
             'message' => (string) ($side === 'self' ? $t['self_unreachable_message'] : $t['competitor_unreachable_message']),
             'button_label' => (string) $t['button_label'],
             'confirm_title' => (string) $t['confirm_title'],
@@ -757,6 +766,25 @@ class LeadAnalysisController extends Controller
             'already_done_message' => (string) $t['already_done_message'],
             'error_message' => (string) $t['error_message'],
         ];
+    }
+
+    /**
+     * 依頼EB: サイトが読めなかったとき(B・C)の画面の一番上に出す、サイトごとの結果の行(文言は config('lead.site_status'))。
+     * $competitorStatus が null なら競合の行は出さない(競合URLの入力が無かったとき)。
+     *
+     * @param  'ok'|'blocked'|'not_diagnosed'  $selfStatus
+     * @param  'ok'|'blocked'|'not_diagnosed'|null  $competitorStatus
+     * @return list<array{site: string, label: string, status: string, text: string}>
+     */
+    private function siteRows(string $selfStatus, ?string $competitorStatus): array
+    {
+        $t = (array) config('lead.site_status');
+        $rows = [['site' => 'self', 'label' => (string) $t['self_label'], 'status' => $selfStatus, 'text' => (string) $t[$selfStatus]]];
+        if ($competitorStatus !== null) {
+            $rows[] = ['site' => 'competitor', 'label' => (string) $t['competitor_label'], 'status' => $competitorStatus, 'text' => (string) $t[$competitorStatus]];
+        }
+
+        return $rows;
     }
 
     /**

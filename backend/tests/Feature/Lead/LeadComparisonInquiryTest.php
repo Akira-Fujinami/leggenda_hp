@@ -79,6 +79,14 @@ class LeadComparisonInquiryTest extends TestCase
         $response->assertJsonPath('inquiry.message', config('lead.comparison_inquiry.lead.self_unreachable_message'));
         $response->assertJsonPath('inquiry.button_label', 'お問い合わせ（3〜5社の比較をお送りします）');
         $response->assertJsonPath('inquiry.done_message', config('lead.comparison_inquiry.lead.done_message'));
+        // 依頼EA・EB: 「別のURLで診断する」と、サイトごとの結果(御社 ✕、競合URLの入力があるので競合 －)
+        $response->assertJsonPath('inquiry.retry_button_label', '別のURLで診断する');
+        $this->assertStringContainsString('セキュリティ等の設定により', (string) $response->json('inquiry.message'));
+        $this->assertStringContainsString('ご利用回数に含まれておりません', (string) $response->json('inquiry.message'));
+        $this->assertSame([
+            ['site' => 'self', 'label' => '御社サイト', 'status' => 'blocked', 'text' => 'アクセスが制限されていて、読み取れませんでした'],
+            ['site' => 'competitor', 'label' => '競合サイト', 'status' => 'not_diagnosed', 'text' => '診断していません'],
+        ], $response->json('site_rows'));
 
         $session = LeadSession::first();
         $this->assertSame(0, $session->analyses_used);
@@ -87,6 +95,19 @@ class LeadComparisonInquiryTest extends TestCase
         $this->assertSame('https://example.com', $session->self_url_unreachable_context['self_url']);
         $this->assertSame('https://rival.example.org/recruit/', $session->self_url_unreachable_context['competitor_url']);
         $this->assertSame(403, $session->self_url_unreachable_context['http_status']);
+    }
+
+    public function test_b_without_a_competitor_url_only_the_own_site_row_is_returned(): void
+    {
+        Http::fake(['https://example.com' => Http::response('<html></html>', 403, ['Content-Type' => 'text/html'])]);
+        $token = $this->issueToken();
+
+        $response = $this->postJson("/api/lead/analyses?token={$token}", ['self_url' => 'https://example.com']);
+
+        $response->assertStatus(422);
+        $this->assertSame([
+            ['site' => 'self', 'label' => '御社サイト', 'status' => 'blocked', 'text' => 'アクセスが制限されていて、読み取れませんでした'],
+        ], $response->json('site_rows'));
     }
 
     public function test_b_the_inquiry_sends_one_mail_per_recipient_once_and_keeps_the_counts(): void
@@ -204,6 +225,15 @@ class LeadComparisonInquiryTest extends TestCase
         $response->assertJsonPath('data.competitor_notice.can_retry', true);
         $response->assertJsonPath('data.competitor_notice.inquiry.message', config('lead.comparison_inquiry.lead.competitor_unreachable_message'));
         $response->assertJsonPath('data.competitor_notice.inquiry.button_label', 'お問い合わせ（3〜5社の比較をお送りします）');
+        // 依頼EA: 「別のURLで診断する」は B だけ(C は従来の「別の競合サイトで、もう一度診断する」)。
+        $this->assertArrayNotHasKey('retry_button_label', (array) $response->json('data.competitor_notice.inquiry'));
+        // 依頼EB: 短い案内と、サイトごとの結果(御社 ✓、競合 ✕)
+        $response->assertJsonPath('data.competitor_notice.message', '御社サイトの診断結果はPDFでご覧いただけます。この診断はご利用回数に含めておりません。');
+        $response->assertJsonPath('data.competitor_notice.inquiry.message', '競合サイトとの比較をご希望でしたら、担当者が3〜5社の比較をお作りしてお送りします。');
+        $this->assertSame([
+            ['site' => 'self', 'label' => '御社サイト', 'status' => 'ok', 'text' => '診断できました'],
+            ['site' => 'competitor', 'label' => '競合サイト', 'status' => 'blocked', 'text' => 'アクセスが制限されていて、読み取れませんでした'],
+        ], $response->json('data.competitor_notice.site_rows'));
     }
 
     public function test_c_the_inquiry_sends_the_comparison_mail_once_instead_of_the_consultation_mail_and_keeps_the_counts(): void

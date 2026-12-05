@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { LeadResults } from "@/features/lead/lead-results";
 import { useRequestConsultation } from "@/features/lead/hooks";
@@ -207,10 +207,66 @@ describe("LeadResults", () => {
       already_done_message: "お問い合わせは受け付け済みです。担当者よりご連絡します。",
       error_message: "お問い合わせを送れませんでした。",
     };
-    const blocked = (canRetry = true) =>
+    const siteRows = [
+      { site: "self" as const, label: "御社サイト", status: "ok" as const, text: "診断できました" },
+      { site: "competitor" as const, label: "競合サイト", status: "blocked" as const, text: "アクセスが制限されていて、読み取れませんでした" },
+    ];
+    const blocked = (canRetry = true, pdf: "ready" | "unavailable" = "ready") =>
       baseResults({
-        competitor_notice: { code: "competitor_access_blocked", message: "競合サイトがアクセスを制限しています。", can_retry: canRetry, inquiry },
+        reports: { docx: pdf, pdf },
+        competitor_notice: {
+          code: "competitor_access_blocked",
+          message: "競合サイトがアクセスを制限しています。",
+          can_retry: canRetry,
+          inquiry,
+          site_rows: siteRows,
+        },
       });
+
+    it("依頼EB: 枠を1つにまとめ、上から結果の2行(御社 ✓・競合 ✕)・短い案内・PDF・お問い合わせ・別の競合での再診断を出す", () => {
+      render(<LeadResults results={blocked()} token="tok" analysisId={1} onRetry={vi.fn()} />);
+
+      const box = screen.getByTestId("competitor-notice");
+      const rows = within(box).getAllByRole("listitem");
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toHaveTextContent("御社サイト");
+      expect(within(rows[0]).getByRole("img", { name: "診断できました" })).toHaveTextContent("✓");
+      expect(within(rows[0]).getByText("診断できました")).toBeInTheDocument();
+      expect(rows[1]).toHaveTextContent("競合サイト");
+      expect(within(rows[1]).getByRole("img", { name: "アクセスが制限されていて、読み取れませんでした" })).toHaveTextContent("✕");
+      expect(within(rows[1]).getByText("アクセスが制限されていて、読み取れませんでした")).toBeInTheDocument();
+
+      expect(within(box).getByText("競合サイトがアクセスを制限しています。")).toBeInTheDocument();
+      expect(within(box).getByRole("link", { name: "PDFでダウンロード" })).toBeInTheDocument();
+      expect(within(box).getByText(inquiry.message)).toBeInTheDocument();
+      expect(within(box).getByRole("button", { name: inquiry.button_label })).toBeInTheDocument();
+      expect(within(box).getByRole("button", { name: "別の競合サイトで、もう一度診断する" })).toBeInTheDocument();
+
+      // 「診断結果をPDFにまとめました」の別の枠と、相談の枠は出さない
+      expect(screen.queryByText("診断結果をPDFにまとめました")).not.toBeInTheDocument();
+      expect(screen.getAllByRole("link", { name: "PDFでダウンロード" })).toHaveLength(1);
+      expect(screen.queryByRole("button", { name: "相談をリクエストする" })).not.toBeInTheDocument();
+
+      // 並び順: 結果の行 → 案内 → PDF → お問い合わせ → 別の競合
+      const order = [
+        within(box).getByTestId("site-status-rows"),
+        within(box).getByText("競合サイトがアクセスを制限しています。"),
+        within(box).getByRole("link", { name: "PDFでダウンロード" }),
+        within(box).getByRole("button", { name: inquiry.button_label }),
+        within(box).getByRole("button", { name: "別の競合サイトで、もう一度診断する" }),
+      ];
+      for (let i = 1; i < order.length; i++) {
+        expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      }
+    });
+
+    it("依頼EB: PDFが用意できなかったときは、枠の中でその旨を出す", () => {
+      render(<LeadResults results={blocked(true, "unavailable")} token="tok" analysisId={1} onRetry={vi.fn()} />);
+
+      const box = screen.getByTestId("competitor-notice");
+      expect(within(box).getByText(/PDFのご用意ができませんでした/)).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "PDFでダウンロード" })).not.toBeInTheDocument();
+    });
 
     it("案内・お問い合わせ・別の競合での再診断の3つを出し、相談ボタンは重ねて出さない", () => {
       render(<LeadResults results={blocked()} token="tok" analysisId={1} onRetry={vi.fn()} />);

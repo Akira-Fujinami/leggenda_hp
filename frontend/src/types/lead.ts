@@ -190,6 +190,18 @@ export interface LeadInquiryTexts {
   done_message: string;
   already_done_message: string;
   error_message: string;
+  /** 依頼EA: B の専用画面の「別のURLで診断する」ボタン。B のときだけ入る。 */
+  retry_button_label?: string;
+}
+
+/**
+ * 依頼EB: サイトが読めなかったとき(B・C)の「サイトごとの結果」の1行。文言(label・text)はバックエンドの config('lead.site_status')。
+ */
+export interface SiteStatusRow {
+  site: "self" | "competitor";
+  label: string;
+  status: "ok" | "blocked" | "not_diagnosed";
+  text: string;
 }
 
 export interface CompetitorNotice {
@@ -198,4 +210,6 @@ export interface CompetitorNotice {
   can_retry: boolean;
   /** 依頼DY: 「お問い合わせ」の文言(送り先は既存の相談リクエストのAPI)。 */
   inquiry?: LeadInquiryTexts | null;
+  /** 依頼EB: サイトごとの結果(御社 ✓、競合 ✕)。 */
+  site_rows?: SiteStatusRow[];
 }

@@ -13,8 +13,13 @@ import {
 import { Button, buttonVariants } from "@/components/ui/button";
 import { leadApi } from "@/features/lead/api";
 import { ComparisonInquiry } from "@/features/lead/comparison-inquiry";
+import { SiteStatusRows } from "@/features/lead/site-status-rows";
 import { useRequestConsultation } from "@/features/lead/hooks";
 import type { CompetitorNotice, LeadReportStatus, LeadResults as LeadResultsType } from "@/types/lead";
+
+// PDFが用意できなかった(unavailable)ときの一文。A の枠と C の枠で同じものを使う。
+const PDF_UNAVAILABLE_MESSAGE =
+  "PDFのご用意ができませんでした。お手数ですが、下のボタンからご相談ください。担当者より結果をご説明します。";
 
 const REPORT_LABELS: Record<"docx" | "pdf", string> = { docx: "Wordでダウンロード", pdf: "PDFでダウンロード" };
 
@@ -167,19 +172,22 @@ function SkippedNotice({ onRetry }: { onRetry: () => void }) {
 }
 
 /**
- * 依頼DR: 競合サイトがこのシステムからのアクセスを拒否していて比較できなかったときの案内。自社サイトの結果(PDF)はそのまま出し、
- * 回数が残っていれば「別の競合サイトで、もう一度診断する」ボタン(onRetry、STEP2のURL入力フォームへ戻す)を出す。文言はバックエンドのconfig。
- *
- * 依頼DY: あわせて「お問い合わせ(3〜5社の比較をお送りします)」ボタンを出す。送り先は既存の相談リクエストのAPI
+ * 依頼DR: 競合サイトがこのシステムからのアクセスを拒否していて比較できなかったときの画面(C)。
+ * 依頼DY: 「お問い合わせ(3〜5社の比較をお送りします)」を出す。送り先は既存の相談リクエストのAPI
  * (競合が読めなかった診断からの押下だと、バックエンドが3〜5社比較のお問い合わせとして社内へメールする)。
+ * 依頼EB: 「診断結果をPDFにまとめました」の枠と案内の枠を、この1つの枠にまとめた。上から、サイトごとの結果(御社 ✓／競合 ✕)、
+ * 短い案内、PDFのダウンロード、お問い合わせ、「別の競合サイトで、もう一度診断する」(回数が残っているときだけ)。
+ * 文言は「別の競合サイトで」とPDFまわり(A と共通)を除き、バックエンドの config。
  */
-function CompetitorNoticeBox({
+function CompetitorBlockedResult({
   notice,
+  pdfStatus,
   onRetry,
   token,
   analysisId,
 }: {
   notice: CompetitorNotice;
+  pdfStatus: LeadReportStatus;
   onRetry: () => void;
   token: string;
   analysisId: number;
@@ -187,16 +195,24 @@ function CompetitorNoticeBox({
   const mutation = useRequestConsultation(token, analysisId);
 
   return (
-    <div className="space-y-3 rounded-md border p-4 text-center" data-testid="competitor-notice">
+    <div className="space-y-4 rounded-md border p-4 text-center" data-testid="competitor-notice">
+      {notice.site_rows && notice.site_rows.length > 0 && <SiteStatusRows rows={notice.site_rows} />}
       <p className="text-sm">{notice.message}</p>
+      {pdfStatus === "unavailable" ? (
+        <p className="text-sm">{PDF_UNAVAILABLE_MESSAGE}</p>
+      ) : (
+        <ReportDownloadButton token={token} analysisId={analysisId} format="pdf" status={pdfStatus} />
+      )}
       {notice.inquiry && (
-        <ComparisonInquiry
-          texts={notice.inquiry}
-          onSubmit={(onDone) => mutation.mutate(undefined, { onSuccess: onDone })}
-          isPending={mutation.isPending}
-          isError={mutation.isError}
-          result={mutation.isSuccess ? mutation.data.data : null}
-        />
+        <div className="border-t pt-4">
+          <ComparisonInquiry
+            texts={notice.inquiry}
+            onSubmit={(onDone) => mutation.mutate(undefined, { onSuccess: onDone })}
+            isPending={mutation.isPending}
+            isError={mutation.isError}
+            result={mutation.isSuccess ? mutation.data.data : null}
+          />
+        </div>
       )}
       {notice.can_retry && (
         <Button variant="outline" onClick={onRetry}>
@@ -232,27 +248,31 @@ export function LeadResults({
         </p>
       )}
 
-      <div className="space-y-3 rounded-md border p-4 text-center">
-        <div>
-          <p className="font-medium">診断結果をPDFにまとめました</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            サイトから確認できた内容と、改善のご提案をまとめています。
-          </p>
+      {results.competitor_notice ? (
+        <CompetitorBlockedResult
+          notice={results.competitor_notice}
+          pdfStatus={pdfStatus}
+          onRetry={onRetry}
+          token={token}
+          analysisId={analysisId}
+        />
+      ) : (
+        <div className="space-y-3 rounded-md border p-4 text-center">
+          <div>
+            <p className="font-medium">診断結果をPDFにまとめました</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              サイトから確認できた内容と、改善のご提案をまとめています。
+            </p>
+          </div>
+
+          {/* unavailableのときReportDownloadButtonはnullを返す。ボタンを消すだけだと
+              画面から何も無くなってしまうので、出せなかったことをここで明示する。 */}
+          {pdfStatus === "unavailable" ? (
+            <p className="text-sm">{PDF_UNAVAILABLE_MESSAGE}</p>
+          ) : (
+            <ReportDownloadButton token={token} analysisId={analysisId} format="pdf" status={pdfStatus} />
+          )}
         </div>
-
-        {/* unavailableのときReportDownloadButtonはnullを返す。ボタンを消すだけだと
-            画面から何も無くなってしまうので、出せなかったことをここで明示する。 */}
-        {pdfStatus === "unavailable" ? (
-          <p className="text-sm">
-            PDFのご用意ができませんでした。お手数ですが、下のボタンからご相談ください。担当者より結果をご説明します。
-          </p>
-        ) : (
-          <ReportDownloadButton token={token} analysisId={analysisId} format="pdf" status={pdfStatus} />
-        )}
-      </div>
-
-      {results.competitor_notice && (
-        <CompetitorNoticeBox notice={results.competitor_notice} onRetry={onRetry} token={token} analysisId={analysisId} />
       )}
 
       {/* 依頼DS-1: 自社と競合で比べる材料の量がそろっていないときの注記。 */}

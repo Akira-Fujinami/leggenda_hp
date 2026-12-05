@@ -54,15 +54,21 @@ function LeadDiagnoseContent() {
 
   if (analysisId === null) {
     return (
-      <div className="space-y-6" data-lead-medium>
-        <div className="space-y-3 text-center">
-          <p className="lead-eyebrow">STEP 2 / 2</p>
-          <h1 className="lead-heading">診断するサイトをお選びください。</h1>
-        </div>
-        <div className="space-y-4">
-          <h2 className="lead-card-heading">URLのご入力</h2>
-          <LeadAnalysisForm token={token} onStarted={handleStarted} />
-        </div>
+      <div data-lead-medium>
+        {/* 依頼EA: 自社サイトが読めなかったときは、見出しごとフォームを隠して専用の画面に切り替える(LeadAnalysisForm の中)。 */}
+        <LeadAnalysisForm
+          token={token}
+          onStarted={handleStarted}
+          header={
+            <>
+              <div className="space-y-3 text-center">
+                <p className="lead-eyebrow">STEP 2 / 2</p>
+                <h1 className="lead-heading">診断するサイトをお選びください。</h1>
+              </div>
+              <h2 className="lead-card-heading">URLのご入力</h2>
+            </>
+          }
+        />
       </div>
     );
   }
