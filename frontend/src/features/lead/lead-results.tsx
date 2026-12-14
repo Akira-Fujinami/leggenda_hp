@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { leadApi } from "@/features/lead/api";
+import { SentenceLines } from "@/features/lead/sentence-lines";
 import { SiteStatusRows } from "@/features/lead/site-status-rows";
 import { useRequestConsultation } from "@/features/lead/hooks";
 import type { CompetitorNotice, LeadReportStatus, LeadResults as LeadResultsType } from "@/types/lead";
@@ -190,13 +191,19 @@ function CompetitorBlockedResult({
   return (
     <div className="space-y-4 rounded-md border p-4 text-center" data-testid="competitor-notice">
       {notice.site_rows && notice.site_rows.length > 0 && <SiteStatusRows rows={notice.site_rows} />}
-      <p className="text-sm">{notice.message}</p>
+      <div className="space-y-1 text-sm">
+        <SentenceLines text={notice.message} />
+      </div>
       {pdfStatus === "unavailable" ? (
         <p className="text-sm">{PDF_UNAVAILABLE_MESSAGE}</p>
       ) : (
         <ReportDownloadButton token={token} analysisId={analysisId} format="pdf" status={pdfStatus} />
       )}
-      {notice.follow_up_message && <p className="border-t pt-4 text-sm">{notice.follow_up_message}</p>}
+      {notice.follow_up_message && (
+        <div className="space-y-1 border-t pt-4 text-sm">
+          <SentenceLines text={notice.follow_up_message} />
+        </div>
+      )}
     </div>
   );
 }

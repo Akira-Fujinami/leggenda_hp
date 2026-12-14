@@ -290,7 +290,11 @@ describe("LeadAnalysisForm", () => {
       expect(within(rows[0]).getByText("制限されていて、読み取れませんでした")).toBeInTheDocument();
       expect(within(rows[1]).getByText("診断していません")).toBeInTheDocument();
 
-      expect(within(box).getByText(NEW_MESSAGE)).toBeInTheDocument();
+      // 依頼EF: 案内文は「。」の後ろで、1文ごとの別の行に分かれる(全文の文字はそのまま)
+      const lines = within(box).getAllByTestId("sentence-line");
+      expect(lines.map((l) => l.textContent)).toEqual(["担当者が状況を確認のうえ、御社サイトおよび競合サイトのレポートを作成し、改めてお送りいたします。", "今しばらくお待ちくださいますようお願いいたします。"]);
+      expect(lines.map((l) => l.textContent).join("")).toBe(NEW_MESSAGE);
+      expect(lines[0].getAttribute("style")).toContain("text-wrap: balance");
       // 依頼ED: お問い合わせボタンは出さない
       expect(screen.queryByRole("button")).not.toBeInTheDocument();
       expect(screen.queryByText(BUTTON_LABEL)).not.toBeInTheDocument();

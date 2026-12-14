@@ -193,13 +193,17 @@ describe("LeadResults", () => {
 
       expect(within(box).getByText("御社サイトの診断結果はPDFでご覧いただけます。")).toBeInTheDocument();
       expect(within(box).getByRole("link", { name: "PDFでダウンロード" })).toBeInTheDocument();
-      expect(within(box).getByText(FOLLOW_UP)).toBeInTheDocument();
+      // 依頼EF: 案内文は「。」の後ろで1文ごとの別の行に分かれ、全文の文字はそのまま読める
+      const lines = within(box).getAllByTestId("sentence-line");
+      expect(lines.map((l) => l.textContent)).toEqual(["御社サイトの診断結果はPDFでご覧いただけます。", "担当者が状況を確認のうえ、御社サイトおよび競合サイトのレポートを作成し、改めてお送りいたします。", "今しばらくお待ちくださいますようお願いいたします。"]);
+      expect(lines.slice(1).map((l) => l.textContent).join("")).toBe(FOLLOW_UP);
+      expect(lines[0].getAttribute("style")).toContain("word-break: auto-phrase");
 
       const order = [
         within(box).getByTestId("site-status-rows"),
         within(box).getByText("御社サイトの診断結果はPDFでご覧いただけます。"),
         within(box).getByRole("link", { name: "PDFでダウンロード" }),
-        within(box).getByText(FOLLOW_UP),
+        within(box).getByText("担当者が状況を確認のうえ、御社サイトおよび競合サイトのレポートを作成し、改めてお送りいたします。"),
       ];
       for (let i = 1; i < order.length; i++) {
         expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

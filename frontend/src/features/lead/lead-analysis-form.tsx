@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api-client";
 import { useStartLeadAnalysis } from "@/features/lead/hooks";
 import { isLeadTokenError, LeadTokenError } from "@/features/lead/lead-token-error";
+import { SentenceLines } from "@/features/lead/sentence-lines";
 import { SiteStatusRows } from "@/features/lead/site-status-rows";
 import type { SiteStatusRow } from "@/types/lead";
 
@@ -163,7 +164,9 @@ function SelfUnreachableScreen({ message, siteRows }: { message: string; siteRow
       data-testid="self-unreachable-screen"
     >
       {siteRows.length > 0 && <SiteStatusRows rows={siteRows} />}
-      <p>{message}</p>
+      <div className="space-y-1">
+        <SentenceLines text={message} />
+      </div>
     </div>
   );
 }
