@@ -9,11 +9,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api-client";
-import { ComparisonInquiry } from "@/features/lead/comparison-inquiry";
-import { useRequestLeadInquiry, useStartLeadAnalysis } from "@/features/lead/hooks";
+import { useStartLeadAnalysis } from "@/features/lead/hooks";
 import { isLeadTokenError, LeadTokenError } from "@/features/lead/lead-token-error";
 import { SiteStatusRows } from "@/features/lead/site-status-rows";
-import type { LeadInquiryTexts, SiteStatusRow } from "@/types/lead";
+import type { SiteStatusRow } from "@/types/lead";
 
 const analysisSchema = z.object({
   self_url: z.string().min(1, "自社サイトのURLを入力してください。").max(2048),
@@ -78,13 +77,11 @@ export function LeadAnalysisForm({
     return <LeadTokenError />;
   }
 
-  const selfUnreachableInquiry = selfUnreachableInquiryTexts(start.error);
+  const selfUnreachableMessage = selfUnreachableMessageText(start.error);
   // 依頼EA・EC: 自社サイトが読めなかったときは、見出し(header)ごとフォームを外し、専用の画面だけを出す
   // (EC で「別のURLで診断する」を外したので、フォームへ戻る道は無い。ブラウザの「戻る」は今までどおり前のページへ)。
-  if (selfUnreachableInquiry) {
-    return (
-      <SelfUnreachableScreen token={token} texts={selfUnreachableInquiry} siteRows={selfUnreachableSiteRows(start.error)} />
-    );
+  if (selfUnreachableMessage) {
+    return <SelfUnreachableScreen message={selfUnreachableMessage} siteRows={selfUnreachableSiteRows(start.error)} />;
   }
 
   const generalError = start.error instanceof ApiError ? start.error.message : null;
@@ -127,14 +124,13 @@ export function LeadAnalysisForm({
 }
 
 /**
- * 依頼DY: 自社サイトが読めなかった(SELF_URL_UNREACHABLE)ときは、応答に「お問い合わせ」の文言(inquiry)が入っている。
- * 入っていなければ(古い応答など)ボタンは出さない。
+ * 依頼ED: 自社サイトが読めなかった(SELF_URL_UNREACHABLE)ときは、応答に説明文(self_unreachable.message)が入っている。
+ * 入っていなければ(古い応答など)専用の画面には切り替えない。お問い合わせボタンは出さない(担当者へはバックエンドが自動で通知する)。
  */
-function selfUnreachableInquiryTexts(error: unknown): LeadInquiryTexts | null {
+function selfUnreachableMessageText(error: unknown): string | null {
   if (!(error instanceof ApiError) || error.errorCode !== "SELF_URL_UNREACHABLE") return null;
-  const inquiry = error.body?.inquiry;
-  if (!inquiry || typeof inquiry !== "object" || typeof (inquiry as LeadInquiryTexts).button_label !== "string") return null;
-  return inquiry as LeadInquiryTexts;
+  const box = error.body?.self_unreachable as { message?: unknown } | undefined;
+  return box && typeof box.message === "string" && box.message !== "" ? box.message : null;
 }
 
 /**
@@ -147,22 +143,11 @@ function selfUnreachableSiteRows(error: unknown): SiteStatusRow[] {
 }
 
 /**
- * 依頼DY・EA・EB・EC: B(自社サイトが読めない)ときの専用の画面。1つの枠に、上から、サイトごとの結果・案内と
- * 「お問い合わせ(3〜5社の比較をお送りします)」(EC で「別のURLで診断する」は外した)。
- * 文言はすべてバックエンドの config から届いたもの。
- * お問い合わせは診断が始まっていないので、診断番号の無い POST /api/lead/inquiries へ送る(回数は使わない)。
+ * 依頼EA・EB・EC・ED: B(自社サイトが読めない)ときの専用の画面。1つの枠に、上から、サイトごとの結果と説明文だけを出す
+ * (お問い合わせボタンも「別のURLで診断する」も無い)。文言はすべてバックエンドの config から届いたもの。
  * 同じページの中で表示を切り替えるだけ(ページの履歴は増やさない)なので、ブラウザの「戻る」は今までどおり前のページへ戻る。
  */
-function SelfUnreachableScreen({
-  token,
-  texts,
-  siteRows,
-}: {
-  token: string;
-  texts: LeadInquiryTexts;
-  siteRows: SiteStatusRow[];
-}) {
-  const mutation = useRequestLeadInquiry(token);
+function SelfUnreachableScreen({ message, siteRows }: { message: string; siteRows: SiteStatusRow[] }) {
   const boxRef = useRef<HTMLDivElement>(null);
 
   // 切り替わったことが読み上げソフトにも分かるよう、枠へフォーカスを移す。
@@ -178,13 +163,7 @@ function SelfUnreachableScreen({
       data-testid="self-unreachable-screen"
     >
       {siteRows.length > 0 && <SiteStatusRows rows={siteRows} />}
-      <ComparisonInquiry
-        texts={texts}
-        onSubmit={(onDone) => mutation.mutate(undefined, { onSuccess: onDone })}
-        isPending={mutation.isPending}
-        isError={mutation.isError}
-        result={mutation.isSuccess ? mutation.data.data : null}
-      />
+      <p>{message}</p>
     </div>
   );
 }

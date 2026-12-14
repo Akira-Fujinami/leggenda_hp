@@ -98,6 +98,9 @@ class FinalizeAnalysisJob implements ShouldBeUnique, ShouldQueue
                 report($e);
             }
 
+            // 依頼EE: 競合が読めなかったと確定したら、担当者へ自動で通知する(1セッションにつき1回。失敗しても診断の集計に影響させない)。
+            app(\App\Services\Lead\CompetitorAccessService::class)->notifyStaffIfCompetitorBlocked($analysis);
+
             try {
                 app(LeadReportDispatchService::class)->dispatchIfReportable($analysis);
             } catch (\Throwable $e) {

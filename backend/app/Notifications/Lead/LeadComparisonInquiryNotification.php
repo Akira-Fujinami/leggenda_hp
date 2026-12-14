@@ -38,6 +38,7 @@ class LeadComparisonInquiryNotification extends Notification implements ShouldQu
         public readonly ?int $httpStatus,
         public readonly ?int $analysisId,
         public readonly ?string $adminUrl,
+        public readonly string $source = 'button',
     ) {
         $this->onQueue('notifications');
     }
@@ -54,10 +55,13 @@ class LeadComparisonInquiryNotification extends Notification implements ShouldQu
     {
         $t = (array) config('lead.comparison_inquiry.staff');
 
+        $auto = str_starts_with($this->source, 'auto_');
+
         $message = (new MailMessage)
-            ->subject(str_replace(':company', $this->companyName, (string) $t['subject']))
-            ->greeting((string) $t['greeting'])
+            ->subject(str_replace(':company', $this->companyName, (string) ($auto ? ($t['subject_auto'][$this->source] ?? $t['subject']) : $t['subject'])))
+            ->greeting((string) ($auto ? ($t['greeting_auto'][$this->source] ?? $t['greeting']) : $t['greeting']))
             ->line((string) $t['intro'])
+            ->line((string) $t['source_label'].(string) ($t['source'][$this->source] ?? $this->source))
             ->line("会社名: {$this->companyName}")
             ->line("ご担当者名: {$this->contactName}")
             ->line("メールアドレス: {$this->email}");
@@ -75,6 +79,8 @@ class LeadComparisonInquiryNotification extends Notification implements ShouldQu
         $message
             ->line("自社サイトのURL: {$this->selfUrl}")
             ->line('競合サイトのURL: '.($this->competitorUrl !== null && $this->competitorUrl !== '' ? $this->competitorUrl : (string) $t['no_competitor_url']))
+            ->line((string) $t['self_state_label'].(string) $t['state'][$this->unreachableSide === 'self' ? 'blocked' : 'ok'])
+            ->line((string) $t['competitor_state_label'].(string) $t['state'][$this->unreachableSide === 'competitor' ? 'blocked' : 'not_diagnosed'])
             ->line('読めなかったサイト: '.(string) ($t['unreachable_side'][$this->unreachableSide] ?? $this->unreachableSide))
             ->line('理由: '.($this->httpStatus !== null
                 ? str_replace(':status', (string) $this->httpStatus, (string) $t['reason_with_status'])

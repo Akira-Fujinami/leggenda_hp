@@ -119,8 +119,8 @@ class CompetitorInputPageBlockedTest extends TestCase
         $response = $this->getJson("/api/lead/analyses/{$this->analysis->id}/results?token={$this->token}");
         $response->assertOk();
         $response->assertJsonPath('data.competitor_notice.code', 'competitor_access_blocked');
-        $response->assertJsonPath('data.competitor_notice.can_retry', true);
-        $response->assertJsonPath('data.competitor_notice.inquiry.button_label', 'お問い合わせ（3〜5社の比較をお送りします）');
+        $response->assertJsonMissingPath('data.competitor_notice.can_retry');
+        $response->assertJsonMissingPath('data.competitor_notice.inquiry');
         $response->assertJsonPath('data.comparison_notice', null);
 
         // 管理画面のヒント: 「親ドメイン側のURLで試すと…」ではなく、拒否の一文(状態コードつき)

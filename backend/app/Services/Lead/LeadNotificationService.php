@@ -117,7 +117,7 @@ class LeadNotificationService
      * 依頼DY: サイトが読めなかったお客様からの「お問い合わせ(3〜5社の比較をお送りします)」を社内の通知先へ送る。
      * 1回だけ送る判定(consultation_requested_at)は呼び出し元が先に済ませること。
      *
-     * @param  array{self_url: string, competitor_url: ?string, unreachable_side: 'self'|'competitor', http_status: ?int, analysis_id: ?int, admin_url: ?string}  $context
+     * @param  array{self_url: string, competitor_url: ?string, unreachable_side: 'self'|'competitor', http_status: ?int, analysis_id: ?int, admin_url: ?string, source?: string}  $context
      */
     public function notifyComparisonInquiry(LeadSession $leadSession, array $context): void
     {
@@ -136,6 +136,7 @@ class LeadNotificationService
                 httpStatus: $context['http_status'],
                 analysisId: $context['analysis_id'],
                 adminUrl: $context['admin_url'],
+                source: $context['source'] ?? 'button',
             ));
         });
     }

@@ -169,27 +169,10 @@ export interface BrandWheelComparison {
   one_point: { key: string; text: string } | null;
 }
 
-/** 依頼DR: 競合サイトを比較できなかったときの案内。can_retry=true なら、別の競合サイトでもう一度診断できる(回数は消費していない)。 */
 /** 依頼DS-1: 比べる材料の量がそろっていないときの注記。文言はバックエンドのconfig。 */
 export interface ComparisonNotice {
   code: "self_blocked" | "self_not_crawled" | "competitor_not_crawled" | "origin_imbalance";
   message: string;
-}
-
-/**
- * 依頼DY: サイトが読めなかったときの「お問い合わせ(3〜5社の比較をお送りします)」の文言。
- * すべてバックエンドの config('lead.comparison_inquiry.lead') から届く(画面に直書きしない)。
- */
-export interface LeadInquiryTexts {
-  message: string;
-  button_label: string;
-  confirm_title: string;
-  confirm_body: string;
-  confirm_button: string;
-  cancel_button: string;
-  done_message: string;
-  already_done_message: string;
-  error_message: string;
 }
 
 /**
@@ -205,9 +188,8 @@ export interface SiteStatusRow {
 export interface CompetitorNotice {
   code: "competitor_access_blocked";
   message: string;
-  can_retry: boolean;
-  /** 依頼DY: 「お問い合わせ」の文言(送り先は既存の相談リクエストのAPI)。 */
-  inquiry?: LeadInquiryTexts | null;
+  /** 依頼EE: 担当者からお送りする旨の案内(お問い合わせ・再診断のボタンは無い)。 */
+  follow_up_message?: string;
   /** 依頼EB: サイトごとの結果(御社 ✓、競合 ✕)。 */
   site_rows?: SiteStatusRow[];
 }

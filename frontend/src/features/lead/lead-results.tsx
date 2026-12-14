@@ -12,7 +12,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { leadApi } from "@/features/lead/api";
-import { ComparisonInquiry } from "@/features/lead/comparison-inquiry";
 import { SiteStatusRows } from "@/features/lead/site-status-rows";
 import { useRequestConsultation } from "@/features/lead/hooks";
 import type { CompetitorNotice, LeadReportStatus, LeadResults as LeadResultsType } from "@/types/lead";
@@ -173,27 +172,21 @@ function SkippedNotice({ onRetry }: { onRetry: () => void }) {
 
 /**
  * 依頼DR: 競合サイトがこのシステムからのアクセスを拒否していて比較できなかったときの画面(C)。
- * 依頼DY: 「お問い合わせ(3〜5社の比較をお送りします)」を出す。送り先は既存の相談リクエストのAPI
- * (競合が読めなかった診断からの押下だと、バックエンドが3〜5社比較のお問い合わせとして社内へメールする)。
- * 依頼EB: 「診断結果をPDFにまとめました」の枠と案内の枠を、この1つの枠にまとめた。上から、サイトごとの結果(御社 ✓／競合 ✕)、
- * 短い案内、PDFのダウンロード、お問い合わせ、「別の競合サイトで、もう一度診断する」(回数が残っているときだけ)。
- * 文言は「別の競合サイトで」とPDFまわり(A と共通)を除き、バックエンドの config。
+ * 依頼EB: 1つの枠に、上から、サイトごとの結果(御社 ✓／競合 ✕)、短いお知らせ、PDFのダウンロード。
+ * 依頼EE: お問い合わせと「別の競合サイトで、もう一度診断する」のボタンは無くした(担当者へはバックエンドが自動で通知する)。
+ * 代わりに、担当者からお送りする旨の案内(follow_up_message)を出す。文言はすべてバックエンドの config。
  */
 function CompetitorBlockedResult({
   notice,
   pdfStatus,
-  onRetry,
   token,
   analysisId,
 }: {
   notice: CompetitorNotice;
   pdfStatus: LeadReportStatus;
-  onRetry: () => void;
   token: string;
   analysisId: number;
 }) {
-  const mutation = useRequestConsultation(token, analysisId);
-
   return (
     <div className="space-y-4 rounded-md border p-4 text-center" data-testid="competitor-notice">
       {notice.site_rows && notice.site_rows.length > 0 && <SiteStatusRows rows={notice.site_rows} />}
@@ -203,22 +196,7 @@ function CompetitorBlockedResult({
       ) : (
         <ReportDownloadButton token={token} analysisId={analysisId} format="pdf" status={pdfStatus} />
       )}
-      {notice.inquiry && (
-        <div className="border-t pt-4">
-          <ComparisonInquiry
-            texts={notice.inquiry}
-            onSubmit={(onDone) => mutation.mutate(undefined, { onSuccess: onDone })}
-            isPending={mutation.isPending}
-            isError={mutation.isError}
-            result={mutation.isSuccess ? mutation.data.data : null}
-          />
-        </div>
-      )}
-      {notice.can_retry && (
-        <Button variant="outline" onClick={onRetry}>
-          別の競合サイトで、もう一度診断する
-        </Button>
-      )}
+      {notice.follow_up_message && <p className="border-t pt-4 text-sm">{notice.follow_up_message}</p>}
     </div>
   );
 }
@@ -252,7 +230,6 @@ export function LeadResults({
         <CompetitorBlockedResult
           notice={results.competitor_notice}
           pdfStatus={pdfStatus}
-          onRetry={onRetry}
           token={token}
           analysisId={analysisId}
         />
@@ -282,8 +259,8 @@ export function LeadResults({
         </p>
       )}
 
-      {/* 依頼DY: 競合が読めなかったときは、案内の中の「お問い合わせ」が同じAPIへ送るので、相談ボタンは重ねて出さない。 */}
-      {!results.competitor_notice?.inquiry && <ConsultationCta token={token} analysisId={analysisId} />}
+      {/* 依頼DY・EE: 競合が読めなかったときは、担当者からお送りする案内を出すので、相談ボタンは重ねて出さない。 */}
+      {!results.competitor_notice && <ConsultationCta token={token} analysisId={analysisId} />}
     </div>
   );
 }

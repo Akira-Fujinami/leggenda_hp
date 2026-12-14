@@ -105,37 +105,6 @@ describe("LeadResults", () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it("競合サイトがアクセスを拒否していた場合、理由と、別の競合でもう一度診断するボタンを出す(PDFはそのまま)", async () => {
-    const onRetry = vi.fn();
-    render(
-      <LeadResults
-        results={baseResults({ competitor_notice: { code: "competitor_access_blocked", message: "競合サイトがアクセスを制限しています。", can_retry: true } })}
-        token="tok"
-        analysisId={1}
-        onRetry={onRetry}
-      />,
-    );
-
-    expect(screen.getByText("競合サイトがアクセスを制限しています。")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "PDFでダウンロード" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "別の競合サイトで、もう一度診断する" }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
-  });
-
-  it("回数が残っていなければ、案内だけを出しボタンは出さない", () => {
-    render(
-      <LeadResults
-        results={baseResults({ competitor_notice: { code: "competitor_access_blocked", message: "競合サイトがアクセスを制限しています。", can_retry: false } })}
-        token="tok"
-        analysisId={1}
-        onRetry={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText("競合サイトがアクセスを制限しています。")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "別の競合サイトで、もう一度診断する" })).not.toBeInTheDocument();
-  });
-
   it("比べる材料の量がそろっていないときは、注記を出す(PDFはそのまま)", () => {
     render(
       <LeadResults
@@ -195,127 +164,65 @@ describe("LeadResults", () => {
 
     expect(screen.getByText("送信に失敗しました。しばらくしてから再度お試しください。")).toBeInTheDocument();
   });
-  describe("依頼DY: 競合サイトが読めなかったときの「お問い合わせ(3〜5社の比較をお送りします)」", () => {
-    const inquiry = {
-      message: "競合の比較をご希望でしたら、お問い合わせください。",
-      button_label: "お問い合わせ（3〜5社の比較をお送りします）",
-      confirm_title: "お問い合わせを送りますか？",
-      confirm_body: "担当者へお送りします。",
-      confirm_button: "送る",
-      cancel_button: "やめる",
-      done_message: "お問い合わせを受け付けました。担当者よりご連絡します。",
-      already_done_message: "お問い合わせは受け付け済みです。担当者よりご連絡します。",
-      error_message: "お問い合わせを送れませんでした。",
-    };
+  describe("依頼EE: 競合サイトが読めなかったとき(C)", () => {
+    const FOLLOW_UP = "担当者が状況を確認のうえ、御社サイトおよび競合サイトのレポートを作成し、改めてお送りいたします。今しばらくお待ちくださいますようお願いいたします。";
     const siteRows = [
       { site: "self" as const, label: "御社サイト", status: "ok" as const, text: "診断できました" },
-      { site: "competitor" as const, label: "競合サイト", status: "blocked" as const, text: "アクセスが制限されていて、読み取れませんでした" },
+      { site: "competitor" as const, label: "競合サイト", status: "blocked" as const, text: "制限されていて、読み取れませんでした" },
     ];
-    const blocked = (canRetry = true, pdf: "ready" | "unavailable" = "ready") =>
+    const blocked = (pdf: "ready" | "unavailable" = "ready") =>
       baseResults({
         reports: { docx: pdf, pdf },
         competitor_notice: {
           code: "competitor_access_blocked",
-          message: "競合サイトがアクセスを制限しています。",
-          can_retry: canRetry,
-          inquiry,
+          message: "御社サイトの診断結果はPDFでご覧いただけます。",
+          follow_up_message: FOLLOW_UP,
           site_rows: siteRows,
         },
       });
 
-    it("依頼EB: 枠を1つにまとめ、上から結果の2行(御社 ✓・競合 ✕)・短い案内・PDF・お問い合わせ・別の競合での再診断を出す", () => {
+    it("1つの枠に、結果の2行(御社 ✓・競合 ✕)・短いお知らせ・PDF・案内文を、この順で出す", () => {
       render(<LeadResults results={blocked()} token="tok" analysisId={1} onRetry={vi.fn()} />);
 
       const box = screen.getByTestId("competitor-notice");
       const rows = within(box).getAllByRole("listitem");
       expect(rows).toHaveLength(2);
-      expect(rows[0]).toHaveTextContent("御社サイト");
       expect(within(rows[0]).getByRole("img", { name: "診断できました" })).toHaveTextContent("✓");
-      expect(within(rows[0]).getByText("診断できました")).toBeInTheDocument();
-      expect(rows[1]).toHaveTextContent("競合サイト");
-      expect(within(rows[1]).getByRole("img", { name: "アクセスが制限されていて、読み取れませんでした" })).toHaveTextContent("✕");
-      expect(within(rows[1]).getByText("アクセスが制限されていて、読み取れませんでした")).toBeInTheDocument();
+      expect(within(rows[1]).getByRole("img", { name: "制限されていて、読み取れませんでした" })).toHaveTextContent("✕");
+      expect(within(rows[1]).getByText("制限されていて、読み取れませんでした")).toBeInTheDocument();
 
-      expect(within(box).getByText("競合サイトがアクセスを制限しています。")).toBeInTheDocument();
+      expect(within(box).getByText("御社サイトの診断結果はPDFでご覧いただけます。")).toBeInTheDocument();
       expect(within(box).getByRole("link", { name: "PDFでダウンロード" })).toBeInTheDocument();
-      expect(within(box).getByText(inquiry.message)).toBeInTheDocument();
-      expect(within(box).getByRole("button", { name: inquiry.button_label })).toBeInTheDocument();
-      expect(within(box).getByRole("button", { name: "別の競合サイトで、もう一度診断する" })).toBeInTheDocument();
+      expect(within(box).getByText(FOLLOW_UP)).toBeInTheDocument();
 
-      // 「診断結果をPDFにまとめました」の別の枠と、相談の枠は出さない
-      expect(screen.queryByText("診断結果をPDFにまとめました")).not.toBeInTheDocument();
-      expect(screen.getAllByRole("link", { name: "PDFでダウンロード" })).toHaveLength(1);
-      expect(screen.queryByRole("button", { name: "相談をリクエストする" })).not.toBeInTheDocument();
-
-      // 並び順: 結果の行 → 案内 → PDF → お問い合わせ → 別の競合
       const order = [
         within(box).getByTestId("site-status-rows"),
-        within(box).getByText("競合サイトがアクセスを制限しています。"),
+        within(box).getByText("御社サイトの診断結果はPDFでご覧いただけます。"),
         within(box).getByRole("link", { name: "PDFでダウンロード" }),
-        within(box).getByRole("button", { name: inquiry.button_label }),
-        within(box).getByRole("button", { name: "別の競合サイトで、もう一度診断する" }),
+        within(box).getByText(FOLLOW_UP),
       ];
       for (let i = 1; i < order.length; i++) {
         expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       }
     });
 
-    it("依頼EB: PDFが用意できなかったときは、枠の中でその旨を出す", () => {
-      render(<LeadResults results={blocked(true, "unavailable")} token="tok" analysisId={1} onRetry={vi.fn()} />);
+    it("お問い合わせ・別の競合での再診断・相談のボタンは出さない(PDFのボタンだけ)", () => {
+      render(<LeadResults results={blocked()} token="tok" analysisId={1} onRetry={vi.fn()} />);
+
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+      expect(screen.queryByText("お問い合わせ（3〜5社の比較をお送りします）")).not.toBeInTheDocument();
+      expect(screen.queryByText("別の競合サイトで、もう一度診断する")).not.toBeInTheDocument();
+      expect(screen.queryByText("相談をリクエストする")).not.toBeInTheDocument();
+      expect(screen.queryByText("診断結果をPDFにまとめました")).not.toBeInTheDocument();
+      expect(screen.getAllByRole("link", { name: "PDFでダウンロード" })).toHaveLength(1);
+    });
+
+    it("PDFが用意できなかったときは、枠の中でその旨を出す", () => {
+      render(<LeadResults results={blocked("unavailable")} token="tok" analysisId={1} onRetry={vi.fn()} />);
 
       const box = screen.getByTestId("competitor-notice");
       expect(within(box).getByText(/PDFのご用意ができませんでした/)).toBeInTheDocument();
       expect(screen.queryByRole("link", { name: "PDFでダウンロード" })).not.toBeInTheDocument();
-    });
-
-    it("案内・お問い合わせ・別の競合での再診断の3つを出し、相談ボタンは重ねて出さない", () => {
-      render(<LeadResults results={blocked()} token="tok" analysisId={1} onRetry={vi.fn()} />);
-
-      expect(screen.getByText("競合サイトがアクセスを制限しています。")).toBeInTheDocument();
-      expect(screen.getByText(inquiry.message)).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: inquiry.button_label })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "別の競合サイトで、もう一度診断する" })).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "相談をリクエストする" })).not.toBeInTheDocument();
-    });
-
-    it("回数が残っていなくても、お問い合わせのボタンは出す", () => {
-      render(<LeadResults results={blocked(false)} token="tok" analysisId={1} onRetry={vi.fn()} />);
-
-      expect(screen.getByRole("button", { name: inquiry.button_label })).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "別の競合サイトで、もう一度診断する" })).not.toBeInTheDocument();
-    });
-
-    it("確かめてから、相談リクエストのAPIへ1回送る", async () => {
-      const user = userEvent.setup();
-      const mutate = vi.fn();
-      mockConsultationState({ mutate });
-
-      render(<LeadResults results={blocked()} token="tok" analysisId={7} onRetry={vi.fn()} />);
-      await user.click(screen.getByRole("button", { name: inquiry.button_label }));
-      expect(screen.getByText(inquiry.confirm_title)).toBeInTheDocument();
-      expect(mutate).not.toHaveBeenCalled();
-      await user.click(screen.getByRole("button", { name: "送る" }));
-
-      expect(mutate).toHaveBeenCalledTimes(1);
-      expect(mockUseRequestConsultation).toHaveBeenCalledWith("tok", 7);
-    });
-
-    it("送れたら「担当者よりご連絡します」、送り済みならその旨を出す", () => {
-      mockConsultationState({ isSuccess: true, data: { data: { already_requested: false } } as never });
-      const { unmount } = render(<LeadResults results={blocked()} token="tok" analysisId={1} onRetry={vi.fn()} />);
-      expect(screen.getByText(inquiry.done_message)).toBeInTheDocument();
-      unmount();
-
-      mockConsultationState({ isSuccess: true, data: { data: { already_requested: true } } as never });
-      render(<LeadResults results={blocked()} token="tok" analysisId={1} onRetry={vi.fn()} />);
-      expect(screen.getByText(inquiry.already_done_message)).toBeInTheDocument();
-    });
-
-    it("送れなかったときは、送れなかったと出す", () => {
-      mockConsultationState({ isError: true });
-      render(<LeadResults results={blocked()} token="tok" analysisId={1} onRetry={vi.fn()} />);
-
-      expect(screen.getByText(inquiry.error_message)).toBeInTheDocument();
     });
   });
 });

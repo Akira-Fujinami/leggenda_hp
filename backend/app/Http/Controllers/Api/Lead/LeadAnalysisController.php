@@ -142,12 +142,15 @@ class LeadAnalysisController extends Controller
             // 依頼DY: 「お問い合わせ(3〜5社の比較をお送りします)」が押されたときに社内へのメールへ載せるため、入力と状態コードを残す。
             $this->leadSessions->recordSelfUrlUnreachable($leadSession, $data['self_url'], $data['competitor_url'] ?? null, $selfUnreachableStatus);
 
+            // 依頼ED: ボタンを無くしたので、B になった時点で担当者へ自動で通知する(1セッションにつき1回。送信の失敗は画面の応答に影響させない)。
+            $this->notifySelfUnreachableAutomatically($leadSession, $data['self_url'], $data['competitor_url'] ?? null, $selfUnreachableStatus);
+
             return response()->json([
                 'message' => (string) config('lead.self_url_unreachable_message'),
                 'errors' => [],
                 'error_code' => 'SELF_URL_UNREACHABLE',
-                // 依頼DY: 画面に出す「お問い合わせ」の文言(config)。送り先は POST /api/lead/inquiries。
-                'inquiry' => $this->inquiryTexts('self'),
+                // 依頼ED: 画面に出す説明文(config)。お問い合わせボタンは出さない(担当者へは下で自動通知する)。
+                'self_unreachable' => ['message' => (string) config('lead.comparison_inquiry.lead.self_unreachable_message')],
                 // 依頼EB: 画面の一番上に出すサイトごとの結果(御社 ✕、競合URLの入力があれば競合 －)。
                 'site_rows' => $this->siteRows('blocked', empty($data['competitor_url']) ? null : 'not_diagnosed'),
             ], 422);
@@ -308,26 +311,22 @@ class LeadAnalysisController extends Controller
     }
 
     /**
-     * 依頼DR: 競合サイトがこのシステムからのアクセスを拒否していたときの案内。診断の回数は戻している(CompetitorAccessService)ので、
-     * まだ回数が残っていれば、別の競合サイトでもう一度診断できる(can_retry)。
+     * 依頼DR: 競合サイトがこのシステムからのアクセスを拒否していたときの案内。診断の回数は戻している(CompetitorAccessService)。
+     * 依頼EE: お問い合わせ・再診断のボタンは無くした(担当者へは FinalizeAnalysisJob が自動で通知する)。
      *
-     * @return ?array{code: string, message: string, can_retry: bool}
+     * @return ?array{code: string, message: string, follow_up_message: string, site_rows: list<array{site: string, label: string, status: string, text: string}>}
      */
     private function competitorNotice(Analysis $analysis, mixed $leadSession): ?array
     {
         if (! app(\App\Services\Lead\CompetitorAccessService::class)->competitorBlocked($analysis)) {
             return null;
         }
-        $canRetry = $leadSession instanceof \App\Models\LeadSession
-            && $this->leadSessions->canStartAnalysis($leadSession)
-            && ! $this->leadSessions->hasExceededMaxAttempts($leadSession);
 
         return [
             'code' => 'competitor_access_blocked',
             'message' => (string) config('lead.competitor_blocked_notice'),
-            'can_retry' => $canRetry,
-            // 依頼DY: 「お問い合わせ(3〜5社の比較をお送りします)」の文言。送り先は既存の POST .../consultation。
-            'inquiry' => $this->inquiryTexts('competitor'),
+            // 依頼EE: サイトごとの結果の下に出す、担当者からお送りする旨の案内。
+            'follow_up_message' => (string) config('lead.comparison_inquiry.lead.competitor_unreachable_message'),
             // 依頼EB: 画面の一番上に出すサイトごとの結果(御社 ✓、競合 ✕)。
             'site_rows' => $this->siteRows('ok', 'blocked'),
         ];
@@ -426,7 +425,7 @@ class LeadAnalysisController extends Controller
             if (app(\App\Services\Lead\CompetitorAccessService::class)->competitorBlocked($analysis)) {
                 // 依頼DY: 競合サイトが読めなかった診断からの押下は「3〜5社比較のお問い合わせ」として、
                 // 読めなかったサイト・理由・入力URLを載せたメールを送る(相談リクエストのメールとは送らない=1通だけ)。
-                $this->notifications->notifyComparisonInquiry($leadSession, $this->competitorInquiryContext($analysis));
+                $this->notifications->notifyComparisonInquiry($leadSession, app(\App\Services\Lead\CompetitorAccessService::class)->inquiryContext($analysis));
                 Log::info('Lead comparison inquiry sent', ['lead_session_id' => $leadSession->id, 'analysis_id' => $analysis->id, 'unreachable_side' => 'competitor']);
             } else {
                 $rawToken = (string) $request->attributes->get('leadToken');
@@ -740,27 +739,30 @@ class LeadAnalysisController extends Controller
     }
 
     /**
-     * 依頼DY: 「お問い合わせ(3〜5社の比較をお送りします)」の、お客様の画面に出す文言(config)。
-     * $side は読めなかったサイト('self' または 'competitor')で、案内文だけが変わる。
-     *
-     * @param  'self'|'competitor'  $side
-     * @return array<string, string>
+     * 依頼ED: B になった時点の担当者あて自動通知。consultation_requested_at の条件付き更新で1回だけ送る。
+     * 失敗しても例外を外へ出さない(ログには ID・コードだけ)。
      */
-    private function inquiryTexts(string $side): array
+    private function notifySelfUnreachableAutomatically(LeadSession $leadSession, string $selfUrl, ?string $competitorUrl, ?int $httpStatus): void
     {
-        $t = (array) config('lead.comparison_inquiry.lead');
+        try {
+            if (! $this->leadSessions->recordConsultationRequested($leadSession)) {
+                return;
+            }
 
-        return [
-            'message' => (string) ($side === 'self' ? $t['self_unreachable_message'] : $t['competitor_unreachable_message']),
-            'button_label' => (string) $t['button_label'],
-            'confirm_title' => (string) $t['confirm_title'],
-            'confirm_body' => (string) $t['confirm_body'],
-            'confirm_button' => (string) $t['confirm_button'],
-            'cancel_button' => (string) $t['cancel_button'],
-            'done_message' => (string) $t['done_message'],
-            'already_done_message' => (string) $t['already_done_message'],
-            'error_message' => (string) $t['error_message'],
-        ];
+            $this->notifications->notifyComparisonInquiry($leadSession, [
+                'self_url' => $selfUrl,
+                'competitor_url' => $competitorUrl === '' ? null : $competitorUrl,
+                'unreachable_side' => 'self',
+                'http_status' => $httpStatus,
+                'analysis_id' => null,
+                'admin_url' => null,
+                'source' => 'auto_self_unreachable',
+            ]);
+            Log::info('Lead self unreachable auto notification sent', ['lead_session_id' => $leadSession->id]);
+        } catch (\Throwable $e) {
+            report($e);
+            Log::warning('Lead self unreachable auto notification failed', ['lead_session_id' => $leadSession->id]);
+        }
     }
 
     /**
@@ -819,27 +821,6 @@ class LeadAnalysisController extends Controller
         }
 
         return $this->success(['already_requested' => ! $isFirstRequest]);
-    }
-
-    /**
-     * 依頼DY: C(競合サイトが読めなかった)ときの、社内へのお問い合わせメールの材料。
-     *
-     * @return array{self_url: string, competitor_url: ?string, unreachable_side: 'competitor', http_status: ?int, analysis_id: int, admin_url: string}
-     */
-    private function competitorInquiryContext(Analysis $analysis): array
-    {
-        $analysis->loadMissing('websiteAnalyses.website');
-        $self = $analysis->websiteAnalyses->first(fn ($wa) => (bool) $wa->website?->is_primary);
-        $rival = $analysis->websiteAnalyses->first(fn ($wa) => ! (bool) $wa->website?->is_primary);
-
-        return [
-            'self_url' => (string) $self?->website?->url,
-            'competitor_url' => $rival?->website?->url,
-            'unreachable_side' => 'competitor',
-            'http_status' => $rival !== null ? app(\App\Services\Analysis\RobotsAccessClassifier::class)->classify($rival)['http_status'] : null,
-            'analysis_id' => $analysis->id,
-            'admin_url' => $this->adminAnalysisUrl($analysis->id),
-        ];
     }
 
     /**
